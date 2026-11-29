@@ -34,6 +34,7 @@ import type {
   CommunitySettings,
   DemoAppItem,
   DemoAppStatus,
+  DemoScreenshotSource,
   FaqItem,
   NotificationLog,
   NotificationSettings,
@@ -41,6 +42,7 @@ import type {
   Program,
   Registration,
   RegistrationTicket,
+  SmartPreviewResult,
   TrainerProfile,
   TrainerSectionKey,
   TrainingPackageCode,
@@ -449,16 +451,48 @@ const VALID_DEMO_APP_STATUSES = new Set<DemoAppStatus>([
   'segera_hadir',
 ]);
 
+function extractDomainFromUrl(rawUrl: string): string {
+  try {
+    return new URL(rawUrl).hostname.toLowerCase().replace(/^www\./, '');
+  } catch {
+    return '';
+  }
+}
+
 export function normalizeDemoApp(raw: Partial<DemoAppItem> | undefined, id: string): DemoAppItem {
   const fallback = DEFAULT_DEMO_APPS.find((item) => item.id === id);
-  const status: DemoAppStatus =
+  const rawDemoUrl = typeof raw?.demoUrl === 'string' ? raw.demoUrl.trim() : '';
+  const hasExplicitDemoUrl = Boolean(rawDemoUrl && isSafeHttpUrl(rawDemoUrl));
+
+  // If this is one of the 4 official SAKITA apps whose older Firestore doc lacked a live URL or screenshot,
+  // hydrate seamlessly with the official live URL & pre-captured screenshot without creating duplicates.
+  const safeDemoUrl = hasExplicitDemoUrl
+    ? rawDemoUrl
+    : fallback?.demoUrl && isSafeHttpUrl(fallback.demoUrl)
+      ? fallback.demoUrl
+      : '';
+
+  const rawStatus: DemoAppStatus =
     raw?.status && VALID_DEMO_APP_STATUSES.has(raw.status)
       ? raw.status
       : fallback?.status || 'segera_hadir';
-  const rawDemoUrl = typeof raw?.demoUrl === 'string' ? raw.demoUrl.trim() : '';
-  const safeDemoUrl = rawDemoUrl && isSafeHttpUrl(rawDemoUrl) ? rawDemoUrl : '';
+  const status: DemoAppStatus =
+    !hasExplicitDemoUrl && fallback?.status === 'demo_tersedia' && safeDemoUrl
+      ? 'demo_tersedia'
+      : rawStatus;
+
   const rawShot = typeof raw?.screenshotUrl === 'string' ? raw.screenshotUrl.trim() : '';
-  const safeShot = rawShot && isSafeImageUrl(rawShot) ? rawShot : '';
+  const safeShot =
+    rawShot && isSafeImageUrl(rawShot)
+      ? rawShot
+      : fallback?.screenshotUrl && isSafeImageUrl(fallback.screenshotUrl)
+        ? fallback.screenshotUrl
+        : '';
+
+  const rawOgImg = typeof raw?.ogImageUrl === 'string' ? raw.ogImageUrl.trim() : '';
+  const safeOgImg = rawOgImg && /^https:\/\/.+/.test(rawOgImg) ? rawOgImg : '';
+  const rawFavicon = typeof raw?.faviconUrl === 'string' ? raw.faviconUrl.trim() : '';
+  const safeFavicon = rawFavicon && /^https:\/\/.+/.test(rawFavicon) ? rawFavicon : '';
 
   return {
     id,
@@ -468,7 +502,7 @@ export function normalizeDemoApp(raw: Partial<DemoAppItem> | undefined, id: stri
         : fallback?.orderNumber || 99,
     name: (raw?.name || fallback?.name || 'Aplikasi SAKITA').trim(),
     subtitle: (raw?.subtitle ?? fallback?.subtitle ?? '').trim(),
-    category: (raw?.category || fallback?.category || 'Aplikasi Pendidikan').trim(),
+    category: (raw?.category || fallback?.category || 'Aplikasi Digital').trim(),
     description: (raw?.description ?? fallback?.description ?? '').trim(),
     features: Array.isArray(raw?.features)
       ? raw.features.map((f) => String(f).trim()).filter(Boolean).slice(0, 15)
@@ -478,6 +512,17 @@ export function normalizeDemoApp(raw: Partial<DemoAppItem> | undefined, id: stri
     demoUrl: safeDemoUrl,
     screenshotUrl: safeShot,
     isVisible: typeof raw?.isVisible === 'boolean' ? raw.isVisible : true,
+    domain: (raw?.domain || fallback?.domain || extractDomainFromUrl(safeDemoUrl)).trim(),
+    pageTitle: (raw?.pageTitle ?? fallback?.pageTitle ?? '').trim(),
+    metaDescription: (raw?.metaDescription ?? fallback?.metaDescription ?? '').trim(),
+    ogTitle: (raw?.ogTitle ?? '').trim(),
+    ogDescription: (raw?.ogDescription ?? '').trim(),
+    ogImageUrl: safeOgImg,
+    faviconUrl: safeFavicon,
+    screenshotSource: (raw?.screenshotSource || fallback?.screenshotSource) as
+      | DemoScreenshotSource
+      | undefined,
+    previewUpdatedAt: (raw?.previewUpdatedAt || '').trim(),
     createdAt: raw?.createdAt,
     updatedAt: raw?.updatedAt,
   };
@@ -1223,6 +1268,13 @@ export async function bootstrapAdminEnvironment(): Promise<void> {
     }
   } catch (error) {
     console.warn('Non-fatal trainer bootstrap warning:', error);
+  }
+
+  // Ensure the 4 official published SAKITA demo apps exist & have live URLs/screenshots (zero duplicates)
+  try {
+    await seedDefaultDemoApps();
+  } catch (error) {
+    console.warn('Non-fatal demo apps bootstrap warning:', error);
   }
 
   // Ensure default settings docs exist
@@ -2001,10 +2053,9 @@ function buildDemoAppFirestorePayload(app: DemoAppItem) {
     throw new Error('Nama aplikasi wajib diisi minimal 2 karakter.');
   }
 
-  const category = (app.category || '').trim().slice(0, 120);
-  if (category.length < 2) {
-    throw new Error('Kategori aplikasi wajib diisi minimal 2 karakter.');
-  }
+  // Category is optional in Smart Auto Preview flow — gracefully defaults to "Aplikasi Digital"
+  const rawCategory = (app.category || '').trim().slice(0, 120);
+  const category = rawCategory.length >= 2 ? rawCategory : 'Aplikasi Digital';
 
   const demoUrl = (app.demoUrl || '').trim().slice(0, 500);
   if (demoUrl && !isSafeHttpUrl(demoUrl)) {
@@ -2013,16 +2064,16 @@ function buildDemoAppFirestorePayload(app: DemoAppItem) {
 
   const screenshotUrl = (app.screenshotUrl || '').trim().slice(0, 500);
   if (screenshotUrl && !isSafeImageUrl(screenshotUrl)) {
-    throw new Error('URL screenshot tidak valid. Gunakan unggahan file atau URL https:// yang aman.');
+    throw new Error('URL screenshot tidak valid. Gunakan preview otomatis, unggahan file, atau URL https:// yang aman.');
   }
 
   const status: DemoAppStatus = VALID_DEMO_APP_STATUSES.has(app.status)
     ? app.status
-    : 'segera_hadir';
+    : 'demo_tersedia';
 
   if (status === 'demo_tersedia' && !demoUrl) {
     throw new Error(
-      'Aplikasi dengan status "Demo Tersedia" wajib memiliki URL demo yang valid.',
+      'Aplikasi yang dipublikasikan wajib memiliki URL demo yang valid.',
     );
   }
 
@@ -2030,6 +2081,18 @@ function buildDemoAppFirestorePayload(app: DemoAppItem) {
     .map((item) => item.trim().slice(0, 160))
     .filter(Boolean)
     .slice(0, 15);
+
+  const domain = (app.domain || extractDomainFromUrl(demoUrl)).trim().slice(0, 255);
+  const pageTitle = (app.pageTitle || '').trim().slice(0, 200);
+  const metaDescription = (app.metaDescription || '').trim().slice(0, 600);
+  const ogTitle = (app.ogTitle || '').trim().slice(0, 200);
+  const ogDescription = (app.ogDescription || '').trim().slice(0, 600);
+  const rawOgImg = (app.ogImageUrl || '').trim().slice(0, 500);
+  const ogImageUrl = rawOgImg && /^https:\/\/.+/.test(rawOgImg) ? rawOgImg : '';
+  const rawFavicon = (app.faviconUrl || '').trim().slice(0, 500);
+  const faviconUrl = rawFavicon && /^https:\/\/.+/.test(rawFavicon) ? rawFavicon : '';
+  const screenshotSource = (app.screenshotSource || '').trim().slice(0, 40);
+  const previewUpdatedAt = (app.previewUpdatedAt || '').trim().slice(0, 60);
 
   return {
     id: cleanId,
@@ -2044,6 +2107,15 @@ function buildDemoAppFirestorePayload(app: DemoAppItem) {
     demoUrl,
     screenshotUrl,
     isVisible: Boolean(app.isVisible),
+    ...(domain ? { domain } : {}),
+    ...(pageTitle ? { pageTitle } : {}),
+    ...(metaDescription ? { metaDescription } : {}),
+    ...(ogTitle ? { ogTitle } : {}),
+    ...(ogDescription ? { ogDescription } : {}),
+    ...(ogImageUrl ? { ogImageUrl } : {}),
+    ...(faviconUrl ? { faviconUrl } : {}),
+    ...(screenshotSource ? { screenshotSource } : {}),
+    ...(previewUpdatedAt ? { previewUpdatedAt } : {}),
   };
 }
 
@@ -2079,7 +2151,7 @@ export async function saveDemoApp(app: DemoAppItem, isNew: boolean): Promise<voi
       isNew ? 'TAMBAH_GALERI_APLIKASI' : 'UPDATE_GALERI_APLIKASI',
       'demo_app',
       serialized.id,
-      `${isNew ? 'Menambahkan' : 'Memperbarui'} aplikasi "${serialized.name}" (Status: ${serialized.status}, Tampil: ${serialized.isVisible ? 'Ya' : 'Tersembunyi'}).`,
+      `${isNew ? 'Menambahkan' : 'Memperbarui'} aplikasi "${serialized.name}" (${serialized.demoUrl || 'tanpa URL'}, Tampil: ${serialized.isVisible ? 'Dipublikasikan' : 'Disembunyikan'}).`,
     );
   } catch (auditErr) {
     console.warn('Non-fatal audit log error after demo app save:', auditErr);
@@ -2106,7 +2178,7 @@ export async function deleteDemoApp(app: DemoAppItem): Promise<void> {
 }
 
 export async function seedDefaultDemoApps(): Promise<number> {
-  let createdCount = 0;
+  let syncedCount = 0;
   for (const app of DEFAULT_DEMO_APPS) {
     const ref = doc(db, 'demo_apps', app.id);
     const snap = await getDoc(ref);
@@ -2118,25 +2190,143 @@ export async function seedDefaultDemoApps(): Promise<number> {
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
-        createdCount += 1;
+        syncedCount += 1;
       } catch (error) {
         handleFirestoreError(error, OperationType.CREATE, `demo_apps/${serialized.id}`);
       }
+    } else {
+      // Upgrade older official docs (e.g., sakita-academic / sakita-cbt previously without demoUrl or screenshot)
+      const existing = snap.data() as Partial<DemoAppItem>;
+      const missingUrl = !existing.demoUrl || !isSafeHttpUrl(existing.demoUrl);
+      const missingShot = !existing.screenshotUrl || !isSafeImageUrl(existing.screenshotUrl);
+      if (missingUrl || missingShot) {
+        const merged: DemoAppItem = {
+          ...app,
+          ...existing,
+          id: app.id,
+          demoUrl: missingUrl ? app.demoUrl : String(existing.demoUrl),
+          screenshotUrl: missingShot ? app.screenshotUrl : String(existing.screenshotUrl),
+          status: 'demo_tersedia',
+          isVisible: typeof existing.isVisible === 'boolean' ? existing.isVisible : true,
+          domain: existing.domain || app.domain,
+          pageTitle: existing.pageTitle || app.pageTitle,
+          metaDescription: existing.metaDescription || app.metaDescription,
+          screenshotSource: missingShot ? app.screenshotSource : existing.screenshotSource,
+        };
+        const serialized = buildDemoAppFirestorePayload(merged);
+        try {
+          await setDoc(ref, {
+            ...serialized,
+            createdAt: existing.createdAt ?? serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+          syncedCount += 1;
+        } catch (error) {
+          handleFirestoreError(error, OperationType.UPDATE, `demo_apps/${serialized.id}`);
+        }
+      }
     }
   }
-  if (createdCount > 0) {
+  if (syncedCount > 0) {
     try {
       await logAdminAudit(
         'INISIALISASI_GALERI_APLIKASI',
         'demo_app',
         'default-catalog',
-        `Menginisialisasi ${createdCount} aplikasi katalog awal Galeri Aplikasi SAKITA ke Firestore.`,
+        `Menyinkronkan ${syncedCount} aplikasi demo resmi SAKITA ke Firestore.`,
       );
     } catch (auditErr) {
       console.warn('Non-fatal audit log error after seeding demo apps:', auditErr);
     }
   }
-  return createdCount;
+  return syncedCount;
+}
+
+export async function requestSmartDemoPreview(rawUrl: string): Promise<SmartPreviewResult> {
+  const cleanUrl = (rawUrl || '').trim();
+  if (!cleanUrl) {
+    throw new Error('Masukkan link aplikasi demo terlebih dahulu.');
+  }
+  const headers = await getAdminAuthHeaders();
+  const resp = await fetch(apiUrl('/api/admin/demo-apps/preview'), {
+    method: 'POST',
+    headers: {
+      ...headers,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ url: cleanUrl }),
+  });
+
+  if (!isJsonResponse(resp)) {
+    throw new Error(
+      'Layanan Smart Auto Preview tidak merespons JSON pada server ini. Pastikan API backend aktif.',
+    );
+  }
+
+  const data = (await resp.json()) as Partial<SmartPreviewResult> & { error?: string };
+  if (!resp.ok || !data.ok) {
+    throw new Error(data.error || 'Gagal mengambil preview otomatis dari URL tersebut.');
+  }
+  return data as SmartPreviewResult;
+}
+
+export async function uploadDataUrlAsPublicAsset(
+  rawDataUrl: string,
+  fileName = 'sakita-preview.jpg',
+): Promise<string> {
+  const user = auth.currentUser;
+  if (!user) {
+    throw new Error('Sesi admin tidak aktif. Silakan login kembali.');
+  }
+  const validPrefixPattern = /^data:(image\/(?:jpeg|png|webp));base64,/;
+  if (!validPrefixPattern.test(rawDataUrl)) {
+    throw new Error('Format data screenshot tidak valid.');
+  }
+
+  let dataUrl = rawDataUrl;
+  let finalMime: 'image/jpeg' | 'image/png' | 'image/webp' = 'image/jpeg';
+
+  // Compress crisply to 16:9 desktop resolution under 650 KB for fast visitor loading & Firestore limits
+  const attempts: Array<{ maxDim: number; quality: number }> = [
+    { maxDim: 1280, quality: 0.84 },
+    { maxDim: 1120, quality: 0.78 },
+    { maxDim: 960, quality: 0.72 },
+    { maxDim: 800, quality: 0.64 },
+    { maxDim: 680, quality: 0.56 },
+  ];
+  for (const step of attempts) {
+    dataUrl = await compressImageDataUrl(rawDataUrl, step.maxDim, step.quality);
+    finalMime = 'image/jpeg';
+    if (dataUrl.length <= 650_000) {
+      break;
+    }
+  }
+
+  if (!validPrefixPattern.test(dataUrl) || dataUrl.length > 860_000) {
+    throw new Error('Ukuran screenshot masih terlalu besar setelah kompresi.');
+  }
+
+  const assetId = makeClientId('ast');
+  const cleanName = (fileName || 'sakita-preview.jpg').trim().slice(0, 200);
+  try {
+    await setDoc(doc(db, 'public_assets', assetId), {
+      id: assetId,
+      fileName: cleanName,
+      mimeType: finalMime,
+      dataUrl,
+      uploadedByUid: user.uid,
+      createdAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `public_assets/${assetId}`);
+  }
+
+  const assetRef = `firestore-asset:${assetId}`;
+  const previewBlobUrl = dataUrlToBlobUrl(dataUrl, finalMime);
+  if (previewBlobUrl) {
+    publicAssetObjectUrlCache.set(assetRef, previewBlobUrl);
+  }
+  return assetRef;
 }
 
 export async function uploadAdminAsset(file: File): Promise<string> {

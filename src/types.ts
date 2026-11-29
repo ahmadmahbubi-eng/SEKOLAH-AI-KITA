@@ -42,6 +42,15 @@ export interface ProjectItem {
 
 export type DemoAppStatus = 'demo_tersedia' | 'dalam_pengembangan' | 'segera_hadir';
 
+export type DemoScreenshotSource =
+  | 'auto_microlink'
+  | 'auto_thumio'
+  | 'og_image'
+  | 'twitter_image'
+  | 'favicon'
+  | 'manual'
+  | 'static';
+
 export interface DemoAppItem {
   id: string;
   orderNumber: number;
@@ -55,8 +64,38 @@ export interface DemoAppItem {
   demoUrl: string;
   screenshotUrl: string;
   isVisible: boolean;
+  domain?: string;
+  pageTitle?: string;
+  metaDescription?: string;
+  ogTitle?: string;
+  ogDescription?: string;
+  ogImageUrl?: string;
+  faviconUrl?: string;
+  screenshotSource?: DemoScreenshotSource;
+  previewUpdatedAt?: string;
   createdAt?: Timestamp | unknown;
   updatedAt?: Timestamp | unknown;
+}
+
+export interface SmartPreviewResult {
+  ok: true;
+  finalUrl: string;
+  domain: string;
+  name: string;
+  subtitle: string;
+  pageTitle: string;
+  metaDescription: string;
+  ogTitle: string;
+  ogDescription: string;
+  description: string;
+  ogImageUrl: string;
+  twitterImageUrl: string;
+  faviconUrl: string;
+  screenshotDataUrl: string;
+  screenshotSource: 'auto_microlink' | 'auto_thumio' | 'og_image' | 'twitter_image' | 'favicon';
+  screenshotStatus: 'captured' | 'fallback_og' | 'fallback_twitter' | 'fallback_favicon';
+  screenshotMessage: string;
+  fetchedAt: string;
 }
 
 export interface FaqItem {

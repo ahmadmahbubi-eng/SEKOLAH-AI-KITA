@@ -440,6 +440,8 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'id', 'orderNumber', 'name', 'subtitle', 'category', 'description',
           'features', 'icon', 'status', 'demoUrl', 'screenshotUrl', 'isVisible',
+          'domain', 'pageTitle', 'metaDescription', 'ogTitle', 'ogDescription',
+          'ogImageUrl', 'faviconUrl', 'screenshotSource', 'previewUpdatedAt',
           'createdAt', 'updatedAt'
         ])
         && isValidId(data.id) && data.id.size() >= 2 && data.id.size() <= 100
@@ -456,6 +458,15 @@ service cloud.firestore {
         && (data.demoUrl == '' || data.demoUrl.matches('^https?://.+'))
         && isValidString(data.screenshotUrl, 0, 500)
         && data.isVisible is bool
+        && (!('domain' in data) || isValidString(data.domain, 0, 255))
+        && (!('pageTitle' in data) || isValidString(data.pageTitle, 0, 200))
+        && (!('metaDescription' in data) || isValidString(data.metaDescription, 0, 600))
+        && (!('ogTitle' in data) || isValidString(data.ogTitle, 0, 200))
+        && (!('ogDescription' in data) || isValidString(data.ogDescription, 0, 600))
+        && (!('ogImageUrl' in data) || (isValidString(data.ogImageUrl, 0, 500) && (data.ogImageUrl == '' || data.ogImageUrl.matches('^https://.+'))))
+        && (!('faviconUrl' in data) || (isValidString(data.faviconUrl, 0, 500) && (data.faviconUrl == '' || data.faviconUrl.matches('^https://.+'))))
+        && (!('screenshotSource' in data) || isValidString(data.screenshotSource, 0, 40))
+        && (!('previewUpdatedAt' in data) || isValidString(data.previewUpdatedAt, 0, 60))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }

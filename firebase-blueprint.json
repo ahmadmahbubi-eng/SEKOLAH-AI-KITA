@@ -441,7 +441,7 @@
     },
     "DemoApp": {
       "title": "DemoApp",
-      "description": "Katalog Galeri Aplikasi SAKITA yang dapat dicoba secara langsung maupun yang segera hadir, dikelola penuh oleh admin.",
+      "description": "Katalog Galeri Aplikasi SAKITA yang dapat dicoba secara langsung dengan dukungan Smart Auto Preview, dikelola penuh oleh admin.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "minLength": 2, "maxLength": 100, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -456,6 +456,15 @@
         "demoUrl": { "type": "string", "maxLength": 500 },
         "screenshotUrl": { "type": "string", "maxLength": 500 },
         "isVisible": { "type": "boolean" },
+        "domain": { "type": "string", "maxLength": 255 },
+        "pageTitle": { "type": "string", "maxLength": 200 },
+        "metaDescription": { "type": "string", "maxLength": 600 },
+        "ogTitle": { "type": "string", "maxLength": 200 },
+        "ogDescription": { "type": "string", "maxLength": 600 },
+        "ogImageUrl": { "type": "string", "maxLength": 500 },
+        "faviconUrl": { "type": "string", "maxLength": 500 },
+        "screenshotSource": { "type": "string", "maxLength": 40 },
+        "previewUpdatedAt": { "type": "string", "maxLength": 60 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },

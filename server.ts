@@ -7,6 +7,10 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import multer from 'multer';
 import { createServer as createViteServer } from 'vite';
+import {
+  extractSmartDemoPreview,
+  PreviewValidationError,
+} from './server/demoPreviewEngine.ts';
 
 dotenv.config();
 
@@ -527,7 +531,7 @@ async function startServer() {
     });
   });
 
-  app.post('/api/notifications/test-admin', requireAdminAuth, rateLimit('notif_test', 10, 15 * 60 * 1000), async (req, res) => {
+  app.post('/api/notifications/test-admin', requireAdminAuth, rateLimit('notif_test', 10, 15 * 60 * 1000), async (_req, res) => {
     const appUrl = (process.env.APP_URL || 'https://sekolahaikita.my.id').replace(/\/$/, '');
     const targetAdminEmail = notifRuntimeConfig.adminEmail || INITIAL_ADMIN_EMAIL;
     const targetAdminWa = notifRuntimeConfig.adminWhatsapp || DEFAULT_ADMIN_WHATSAPP;
@@ -550,6 +554,30 @@ async function startServer() {
       whatsapp: { recipient: normalizeIndonesianPhone(targetAdminWa), ...waOutcome },
     });
   });
+
+  // 1b. SAKITA Smart Auto Preview Gallery (Admin-only, SSRF-protected, rate-limited)
+  app.post(
+    '/api/admin/demo-apps/preview',
+    requireAdminAuth,
+    rateLimit('demo_preview', 15, 10 * 60 * 1000),
+    async (req, res) => {
+      res.setHeader('Cache-Control', 'no-store');
+      const rawUrl = typeof req.body?.url === 'string' ? req.body.url : '';
+      try {
+        const preview = await extractSmartDemoPreview(rawUrl);
+        res.json(preview);
+      } catch (err) {
+        if (err instanceof PreviewValidationError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        console.error('[demo-preview] error:', err);
+        res.status(500).json({
+          error: 'Gagal mengambil preview otomatis dari URL tersebut. Silakan coba lagi atau unggah screenshot manual.',
+        });
+      }
+    },
+  );
 
   // 2. Server-side Registration Initialization (rate-limited, validates package & derives canonical price)
   app.post('/api/registration/init', rateLimit('reg_init', 20, 15 * 60 * 1000), (req, res) => {

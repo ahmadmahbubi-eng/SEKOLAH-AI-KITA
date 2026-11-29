@@ -281,6 +281,7 @@ export function LandingPage({ navigate, initialProgramSlug }: LandingPageProps) 
   const [legalDialog, setLegalDialog] = useState<'privacy' | 'terms' | null>(null);
   const [previewPhoto, setPreviewPhoto] = useState<{ url: string; caption: string } | null>(null);
   const [trainerModalOpen, setTrainerModalOpen] = useState(false);
+  const [galleryModalOpen, setGalleryModalOpen] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -470,7 +471,8 @@ export function LandingPage({ navigate, initialProgramSlug }: LandingPageProps) 
     Boolean(legalDialog) ||
     Boolean(previewPhoto) ||
     facilitiesModalOpen ||
-    trainerModalOpen;
+    trainerModalOpen ||
+    galleryModalOpen;
 
   const navLinks = [
     { href: '#tentang', label: 'Tentang' },
@@ -1124,9 +1126,12 @@ export function LandingPage({ navigate, initialProgramSlug }: LandingPageProps) 
         </section>
 
         {/* ===================================================================
-            04. 10 PROYEK NYATA & GALERI APLIKASI SAKITA (Unified Expandable Grid)
+            04. GALERI APLIKASI SAKITA (Published Real Demos Only)
            =================================================================== */}
-        <DemoAppGallerySection demoApps={demoApps} projects={projects} />
+        <DemoAppGallerySection
+          demoApps={demoApps}
+          onModalChange={setGalleryModalOpen}
+        />
 
         {/* ===================================================================
             05. PROFIL PEMATERI UTAMA (Compact Editorial + Responsive Modal)
@@ -1186,10 +1191,10 @@ export function LandingPage({ navigate, initialProgramSlug }: LandingPageProps) 
             <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
               <div className="max-w-2xl">
                 <p className="font-mono text-xs font-semibold uppercase tracking-[0.14em] text-[#22D3EE]">
-                  Alur Praktik 4 Hari · {activeProgram.dateLabel}
+                  Kurikulum {moduleCount} Proyek Aplikasi · Alur Praktik 4 Hari · {activeProgram.dateLabel}
                 </p>
                 <h2 className="mt-2 font-display text-2xl font-bold tracking-tight text-[#F8FAFC] sm:text-3xl lg:text-4xl [text-wrap:balance]">
-                  Materi & Jadwal Praktik Terstruktur
+                  Materi {moduleCount} Proyek Nyata &amp; Jadwal Praktik
                 </h2>
               </div>
 
