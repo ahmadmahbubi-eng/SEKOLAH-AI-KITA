@@ -723,6 +723,8 @@ export function AdminDemoApps({ demoApps }: AdminDemoAppsProps) {
                           screenshotUrl={app.screenshotUrl}
                           ogImageUrl={app.ogImageUrl}
                           faviconUrl={app.faviconUrl}
+                          icon={app.icon}
+                          category={app.category}
                           compact
                           className="rounded-lg border-slate-200"
                         />
@@ -971,6 +973,8 @@ export function AdminDemoApps({ demoApps }: AdminDemoAppsProps) {
                       screenshotUrl={draft.screenshotUrl}
                       ogImageUrl={draft.ogImageUrl}
                       faviconUrl={draft.faviconUrl}
+                      icon={draft.icon}
+                      category={draft.category}
                     />
                     <div className="mt-3">
                       <p className="font-display text-sm font-bold text-[#F8FAFC]">
@@ -1032,11 +1036,21 @@ export function AdminDemoApps({ demoApps }: AdminDemoAppsProps) {
                         </label>
                         <input
                           type="text"
+                          list="sakita-demo-categories"
                           value={draft.category}
                           onChange={(e) => setDraft({ ...draft, category: e.target.value })}
                           placeholder="Aplikasi Digital"
                           className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
                         />
+                        <datalist id="sakita-demo-categories">
+                          <option value="Penerimaan Peserta Didik Baru" />
+                          <option value="Keuangan & SPP Otomatis" />
+                          <option value="Manajemen Akademik" />
+                          <option value="Ujian & Evaluasi Digital" />
+                          <option value="Bisnis & UMKM" />
+                          <option value="Pemerintahan & Pelayanan Publik" />
+                          <option value="Aplikasi Digital" />
+                        </datalist>
                       </div>
                       <div className="sm:col-span-2">
                         <label className="block text-xs font-medium text-slate-700">Urutan</label>

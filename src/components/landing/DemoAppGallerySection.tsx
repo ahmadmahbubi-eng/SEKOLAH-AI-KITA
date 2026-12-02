@@ -5,6 +5,8 @@ import {
   Globe,
   Grid2x2,
   Info,
+  Landmark,
+  Store,
   X,
 } from 'lucide-react';
 import { ResolvedAssetImage } from '../ResolvedAssetImage';
@@ -33,8 +35,27 @@ interface DemoAppPreviewVisualProps {
   screenshotDataUrl?: string;
   ogImageUrl?: string;
   faviconUrl?: string;
+  icon?: string;
+  category?: string;
   compact?: boolean;
   className?: string;
+}
+
+function renderFallbackBrandIcon(icon: string, category: string, compact: boolean) {
+  const iconCls = compact ? 'h-4 w-4' : 'h-6 w-6';
+  const catLower = (category || '').toLowerCase();
+  if (
+    icon === 'Landmark' ||
+    catLower.includes('pemerintahan') ||
+    catLower.includes('desa') ||
+    catLower.includes('pelayanan publik')
+  ) {
+    return <Landmark className={`${iconCls} text-[#34D399]`} />;
+  }
+  if (icon === 'Store' || catLower.includes('bisnis') || catLower.includes('umkm')) {
+    return <Store className={`${iconCls} text-[#EBD077]`} />;
+  }
+  return <Globe className={`${iconCls} text-[#22D3EE]`} />;
 }
 
 /**
@@ -42,7 +63,7 @@ interface DemoAppPreviewVisualProps {
  * Fallback hierarchy (zero broken images, zero fake/AI screenshots):
  *   1) Real captured/uploaded screenshot (data URL preview or persisted asset)
  *   2) Official Open Graph / Twitter metadata image
- *   3) Premium midnight-navy & champagne-gold card with verified favicon + App Name
+ *   3) Premium midnight-navy & champagne-gold card with verified favicon or domain icon + App Name
  */
 export function DemoAppPreviewVisual({
   name,
@@ -51,6 +72,8 @@ export function DemoAppPreviewVisual({
   screenshotDataUrl = '',
   ogImageUrl = '',
   faviconUrl = '',
+  icon = '',
+  category = '',
   compact = false,
   className = '',
 }: DemoAppPreviewVisualProps) {
@@ -67,6 +90,10 @@ export function DemoAppPreviewVisual({
   const cleanShot = (screenshotUrl || '').trim();
   const cleanOg = (ogImageUrl || '').trim();
   const cleanFavicon = (faviconUrl || '').trim();
+  const preferDomainIcon =
+    icon === 'Landmark' ||
+    (category || '').toLowerCase().includes('pemerintahan') ||
+    (category || '').toLowerCase().includes('desa');
 
   const luxuryFaviconFallback = (
     <div className="flex h-full w-full flex-col items-center justify-center bg-gradient-to-br from-[#0B1730] via-[#0F1E3A] to-[#080F1D] px-4 text-center">
@@ -75,7 +102,7 @@ export function DemoAppPreviewVisual({
           compact ? 'h-8 w-8' : 'h-12 w-12'
         }`}
       >
-        {cleanFavicon && !faviconFailed && /^https:\/\/.+/.test(cleanFavicon) ? (
+        {!preferDomainIcon && cleanFavicon && !faviconFailed && /^https:\/\/.+/.test(cleanFavicon) ? (
           <img
             src={cleanFavicon}
             alt={`Ikon ${name}`}
@@ -85,7 +112,7 @@ export function DemoAppPreviewVisual({
             className={compact ? 'h-4 w-4 rounded object-contain' : 'h-6 w-6 rounded object-contain'}
           />
         ) : (
-          <Globe className={compact ? 'h-4 w-4 text-[#22D3EE]' : 'h-6 w-6 text-[#22D3EE]'} />
+          renderFallbackBrandIcon(icon, category, compact)
         )}
       </div>
       {!compact && (
@@ -172,16 +199,21 @@ function DemoAppCard({ app, onOpenDemo }: GalleryCardProps) {
     app.subtitle?.trim() ||
     '';
 
-  const isBusinessBonus =
-    app.category?.toLowerCase().includes('bisnis') ||
-    app.category?.toLowerCase().includes('umkm');
+  const catLower = (app.category || '').toLowerCase();
+  const isBusinessBonus = catLower.includes('bisnis') || catLower.includes('umkm');
+  const isGovernment =
+    catLower.includes('pemerintahan') ||
+    catLower.includes('pelayanan publik') ||
+    catLower.includes('desa');
 
   return (
     <article
       className={`group flex h-full flex-col overflow-hidden rounded-2xl border p-3.5 transition-all duration-300 ${
         isBusinessBonus
           ? 'border-[#D4AF37]/40 bg-gradient-to-b from-[#131D34]/95 to-[#0A1324] hover:border-[#D4AF37]/70 hover:shadow-[0_18px_40px_-24px_rgba(212,175,55,0.3)]'
-          : 'border-slate-800/90 bg-gradient-to-b from-[#0F1B33]/95 to-[#0A1324] hover:border-[#22D3EE]/55 hover:shadow-[0_18px_40px_-24px_rgba(34,211,238,0.35)]'
+          : isGovernment
+            ? 'border-[#10B981]/40 bg-gradient-to-b from-[#0E1E2F]/95 to-[#0A1324] hover:border-[#10B981]/70 hover:shadow-[0_18px_40px_-24px_rgba(16,185,129,0.28)]'
+            : 'border-slate-800/90 bg-gradient-to-b from-[#0F1B33]/95 to-[#0A1324] hover:border-[#22D3EE]/55 hover:shadow-[0_18px_40px_-24px_rgba(34,211,238,0.35)]'
       }`}
     >
       {/* Clickable Browser-Framed Real Screenshot */}
@@ -199,6 +231,8 @@ function DemoAppCard({ app, onOpenDemo }: GalleryCardProps) {
           screenshotUrl={app.screenshotUrl}
           ogImageUrl={app.ogImageUrl}
           faviconUrl={app.faviconUrl}
+          icon={app.icon}
+          category={app.category}
         />
       </a>
 
@@ -206,7 +240,11 @@ function DemoAppCard({ app, onOpenDemo }: GalleryCardProps) {
       <div className="mt-3.5 flex flex-1 flex-col">
         <p
           className={`font-mono text-[10px] font-semibold uppercase tracking-[0.12em] truncate ${
-            isBusinessBonus ? 'text-[#EBD077]' : 'text-[#94A3B8]'
+            isBusinessBonus
+              ? 'text-[#EBD077]'
+              : isGovernment
+                ? 'text-[#34D399]'
+                : 'text-[#94A3B8]'
           }`}
         >
           {isBusinessBonus ? `Bonus · ${app.category}` : app.category || 'Aplikasi Digital'}
@@ -229,7 +267,9 @@ function DemoAppCard({ app, onOpenDemo }: GalleryCardProps) {
             className={`inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl px-4 text-xs font-bold transition-all whitespace-nowrap ${
               isBusinessBonus
                 ? 'bg-gradient-to-r from-[#D4AF37] to-[#E5C55C] text-[#080F1D] hover:brightness-105'
-                : 'bg-[#22D3EE] text-[#080F1D] hover:bg-[#22D3EE]/90'
+                : isGovernment
+                  ? 'bg-[#34D399] text-[#080F1D] hover:bg-[#34D399]/90'
+                  : 'bg-[#22D3EE] text-[#080F1D] hover:bg-[#22D3EE]/90'
             }`}
           >
             <span>Coba Demo</span>
@@ -260,7 +300,7 @@ export function DemoAppGallerySection({
 
   const featuredApps = publishedApps.slice(0, 4);
   const extraApps = publishedApps.slice(4);
-  const spotlightExtraApp = extraApps[0];
+  const spotlightExtraApps = extraApps.slice(0, 2);
   const hasMoreApps = extraApps.length > 0;
 
   useEffect(() => {
@@ -346,70 +386,129 @@ export function DemoAppGallerySection({
           ))}
         </div>
 
-        {/* Compact Single-Row Extra App Spotlight + "Lihat Semua Aplikasi" (keeps landing page short) */}
-        {hasMoreApps && spotlightExtraApp && (
-          <div className="mt-4 flex flex-col items-stretch justify-between gap-3.5 rounded-2xl border border-[#D4AF37]/35 bg-gradient-to-r from-[#111B33] via-[#0F172A] to-[#0B1426] p-3.5 sm:flex-row sm:items-center sm:px-5">
-            <div className="flex min-w-0 items-center gap-3.5">
-              <a
-                href={spotlightExtraApp.demoUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={() => handleOpenDemo(spotlightExtraApp)}
-                aria-label={`Buka demo ${spotlightExtraApp.name} di tab baru`}
-                className="w-24 shrink-0 sm:w-28"
-              >
-                <DemoAppPreviewVisual
-                  name={spotlightExtraApp.name}
-                  domain={extractDisplayDomain(spotlightExtraApp.demoUrl, spotlightExtraApp.domain)}
-                  screenshotUrl={spotlightExtraApp.screenshotUrl}
-                  ogImageUrl={spotlightExtraApp.ogImageUrl}
-                  faviconUrl={spotlightExtraApp.faviconUrl}
-                  compact
-                  className="rounded-lg border-[#D4AF37]/35"
-                />
-              </a>
-              <div className="min-w-0">
-                <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#EBD077]">
-                  {spotlightExtraApp.category?.toLowerCase().includes('bisnis') ||
-                  spotlightExtraApp.category?.toLowerCase().includes('umkm')
-                    ? `Aplikasi Bonus · ${spotlightExtraApp.category}`
-                    : `+${extraApps.length} Aplikasi Demo Lainnya`}
-                </p>
-                <h3 className="mt-0.5 font-display text-sm font-bold text-[#F8FAFC] sm:text-base truncate">
-                  {spotlightExtraApp.name}
-                  {spotlightExtraApp.subtitle ? (
-                    <span className="hidden font-normal text-[#94A3B8] md:inline">
-                      {' '}
-                      — {spotlightExtraApp.subtitle}
-                    </span>
-                  ) : null}
-                </h3>
-                <p className="mt-0.5 line-clamp-1 text-xs text-[#94A3B8]">
-                  {spotlightExtraApp.description || spotlightExtraApp.metaDescription}
-                </p>
-              </div>
+        {/* Compact Single-Row Extra Apps Strip (shows up to 2 extra apps side-by-side without lengthening the page) */}
+        {hasMoreApps && spotlightExtraApps.length > 0 && (
+          <div className="mt-4 space-y-3">
+            <div
+              className={`grid grid-cols-1 gap-3.5 ${
+                spotlightExtraApps.length >= 2 ? 'lg:grid-cols-2' : ''
+              }`}
+            >
+              {spotlightExtraApps.map((extraApp) => {
+                const catLower = (extraApp.category || '').toLowerCase();
+                const isBusinessBonus =
+                  catLower.includes('bisnis') || catLower.includes('umkm');
+                const isGov =
+                  catLower.includes('pemerintahan') ||
+                  catLower.includes('pelayanan publik') ||
+                  catLower.includes('desa');
+
+                return (
+                  <div
+                    key={extraApp.id}
+                    className={`flex flex-col items-stretch justify-between gap-3 rounded-2xl border p-3.5 sm:flex-row sm:items-center sm:px-4 ${
+                      isBusinessBonus
+                        ? 'border-[#D4AF37]/35 bg-gradient-to-r from-[#111B33] via-[#0F172A] to-[#0B1426]'
+                        : isGov
+                          ? 'border-[#10B981]/35 bg-gradient-to-r from-[#0E1E2E] via-[#0F172A] to-[#0B1426]'
+                          : 'border-slate-800/90 bg-gradient-to-r from-[#0F1B33] via-[#0F172A] to-[#0B1426]'
+                    }`}
+                  >
+                    <div className="flex min-w-0 items-center gap-3.5">
+                      <a
+                        href={extraApp.demoUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={() => handleOpenDemo(extraApp)}
+                        aria-label={`Buka demo ${extraApp.name} di tab baru`}
+                        className="w-24 shrink-0 sm:w-28"
+                      >
+                        <DemoAppPreviewVisual
+                          name={extraApp.name}
+                          domain={extractDisplayDomain(extraApp.demoUrl, extraApp.domain)}
+                          screenshotUrl={extraApp.screenshotUrl}
+                          ogImageUrl={extraApp.ogImageUrl}
+                          faviconUrl={extraApp.faviconUrl}
+                          icon={extraApp.icon}
+                          category={extraApp.category}
+                          compact
+                          className={`rounded-lg ${
+                            isBusinessBonus
+                              ? 'border-[#D4AF37]/35'
+                              : isGov
+                                ? 'border-[#10B981]/35'
+                                : 'border-slate-700/80'
+                          }`}
+                        />
+                      </a>
+                      <div className="min-w-0">
+                        <p
+                          className={`font-mono text-[10px] font-semibold uppercase tracking-[0.12em] truncate ${
+                            isBusinessBonus
+                              ? 'text-[#EBD077]'
+                              : isGov
+                                ? 'text-[#34D399]'
+                                : 'text-[#22D3EE]'
+                          }`}
+                        >
+                          {isBusinessBonus
+                            ? `Aplikasi Bonus · ${extraApp.category}`
+                            : extraApp.category || 'Aplikasi Digital'}
+                        </p>
+                        <h3 className="mt-0.5 font-display text-sm font-bold text-[#F8FAFC] sm:text-base truncate">
+                          {extraApp.name}
+                        </h3>
+                        <p className="mt-0.5 line-clamp-1 text-xs text-[#94A3B8]">
+                          {extraApp.description || extraApp.metaDescription || extraApp.subtitle}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-2">
+                      <a
+                        href={extraApp.demoUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={() => handleOpenDemo(extraApp)}
+                        className={`inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-xl px-3.5 text-xs font-bold transition-all whitespace-nowrap sm:flex-none ${
+                          isBusinessBonus
+                            ? 'bg-gradient-to-r from-[#D4AF37] to-[#E5C55C] text-[#080F1D] hover:brightness-105'
+                            : isGov
+                              ? 'bg-[#34D399] text-[#080F1D] hover:bg-[#34D399]/90'
+                              : 'bg-[#22D3EE] text-[#080F1D] hover:bg-[#22D3EE]/90'
+                        }`}
+                      >
+                        <span>Coba Demo</span>
+                        <ExternalLink className="h-3.5 w-3.5" />
+                      </a>
+                      {spotlightExtraApps.length === 1 && (
+                        <button
+                          type="button"
+                          onClick={() => setAllAppsModalOpen(true)}
+                          className="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#22D3EE]/45 bg-[#080F1D]/90 px-3.5 text-xs font-bold text-[#22D3EE] transition-colors hover:border-[#22D3EE] whitespace-nowrap sm:flex-none"
+                        >
+                          <Grid2x2 className="h-3.5 w-3.5" />
+                          <span>Lihat Semua ({publishedApps.length})</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
 
-            <div className="flex shrink-0 items-center gap-2">
-              <a
-                href={spotlightExtraApp.demoUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={() => handleOpenDemo(spotlightExtraApp)}
-                className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#E5C55C] px-4 text-xs font-bold text-[#080F1D] transition-all hover:brightness-105 whitespace-nowrap sm:flex-none"
-              >
-                <span>Coba Demo</span>
-                <ExternalLink className="h-3.5 w-3.5" />
-              </a>
-              <button
-                type="button"
-                onClick={() => setAllAppsModalOpen(true)}
-                className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#22D3EE]/45 bg-[#080F1D]/90 px-4 text-xs font-bold text-[#22D3EE] transition-colors hover:border-[#22D3EE] whitespace-nowrap sm:flex-none"
-              >
-                <Grid2x2 className="h-3.5 w-3.5" />
-                <span>Lihat Semua ({publishedApps.length})</span>
-              </button>
-            </div>
+            {extraApps.length > 2 && (
+              <div className="flex justify-center">
+                <button
+                  type="button"
+                  onClick={() => setAllAppsModalOpen(true)}
+                  className="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-[#22D3EE]/45 bg-[#0F172A]/90 px-5 text-xs font-bold text-[#22D3EE] transition-colors hover:border-[#22D3EE] hover:bg-[#0F172A]"
+                >
+                  <Grid2x2 className="h-3.5 w-3.5" />
+                  <span>Lihat Semua Aplikasi ({publishedApps.length})</span>
+                </button>
+              </div>
+            )}
           </div>
         )}
 

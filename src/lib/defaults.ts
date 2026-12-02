@@ -702,6 +702,35 @@ export const DEFAULT_DEMO_APPS: DemoAppItem[] = [
     screenshotSource: 'auto_thumio',
     isVisible: true,
   },
+  {
+    id: 'sakita-smart-desa',
+    orderNumber: 6,
+    name: 'SAKITA SMART DESA',
+    subtitle: 'Smart Village Administration & Public Service System',
+    category: 'Pemerintahan & Pelayanan Publik',
+    description:
+      'Solusi digital untuk membantu pemerintah desa dalam pengelolaan administrasi kependudukan, pembuatan surat, pelayanan masyarakat, pengarsipan dokumen dan monitoring administrasi desa secara terintegrasi.',
+    features: [
+      'Administrasi kependudukan & KK',
+      'Pembuatan 25 jenis surat otomatis',
+      'Portal pelayanan masyarakat',
+      'Pengarsipan & monitoring administrasi desa',
+    ],
+    icon: 'Landmark',
+    status: 'demo_tersedia',
+    demoUrl: 'https://demo-app-sakita-smart-desa.vercel.app/',
+    screenshotUrl: '/assets/demo-previews/sakita-smart-desa.png',
+    domain: 'demo-app-sakita-smart-desa.vercel.app',
+    pageTitle: 'SAKITA SMART DESA — Sistem Informasi dan Pelayanan Digital Desa',
+    metaDescription:
+      'Sistem Informasi dan Pelayanan Digital Desa oleh Sekolah AI Kita (SAKITA). Kelola data penduduk, generator 25 surat otomatis, arsip digital, dan portal masyarakat dalam satu platform.',
+    ogTitle: 'SAKITA SMART DESA — Sistem Informasi dan Pelayanan Digital Desa',
+    ogDescription:
+      'Desa Cerdas, Pelayanan Berkualitas. Demo komersial aplikasi administrasi dan pelayanan publik desa oleh Sekolah AI Kita (SAKITA).',
+    faviconUrl: 'https://demo-app-sakita-smart-desa.vercel.app/favicon.ico',
+    screenshotSource: 'auto_microlink',
+    isVisible: true,
+  },
 ];
 
 

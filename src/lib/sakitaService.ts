@@ -528,14 +528,49 @@ export function normalizeDemoApp(raw: Partial<DemoAppItem> | undefined, id: stri
   };
 }
 
+function normalizeDemoUrlKey(rawUrl: string): string {
+  return (rawUrl || '').trim().toLowerCase().replace(/\/+$/, '');
+}
+
 export async function fetchPublicDemoApps(): Promise<DemoAppItem[]> {
   const path = 'demo_apps';
   try {
     const q = query(collection(db, path), where('isVisible', '==', true));
     const snap = await getDocs(q);
-    return snap.docs
-      .map((d) => normalizeDemoApp(d.data() as Partial<DemoAppItem>, d.id))
-      .sort((a, b) => a.orderNumber - b.orderNumber || a.name.localeCompare(b.name));
+    const items = snap.docs.map((d) => normalizeDemoApp(d.data() as Partial<DemoAppItem>, d.id));
+
+    const seenIds = new Set(items.map((item) => item.id));
+    const seenUrls = new Set(items.map((item) => normalizeDemoUrlKey(item.demoUrl)).filter(Boolean));
+
+    // If a newly added official default app has not yet been seeded into Firestore by an admin login,
+    // verify it truly does not exist in Firestore (not hidden by admin) before displaying it immediately.
+    const missingOfficials = DEFAULT_DEMO_APPS.filter(
+      (official) =>
+        !seenIds.has(official.id) &&
+        !seenUrls.has(normalizeDemoUrlKey(official.demoUrl)),
+    );
+
+    if (missingOfficials.length > 0) {
+      const checks = await Promise.all(
+        missingOfficials.map(async (official) => {
+          try {
+            const docSnap = await getDoc(doc(db, path, official.id));
+            // Only inject if the document truly does not exist yet in Firestore
+            return docSnap.exists() ? null : official;
+          } catch {
+            // Permission denied means document exists with isVisible == false (intentionally hidden by admin)
+            return null;
+          }
+        }),
+      );
+      for (const candidate of checks) {
+        if (candidate) {
+          items.push(candidate);
+        }
+      }
+    }
+
+    return items.sort((a, b) => a.orderNumber - b.orderNumber || a.name.localeCompare(b.name));
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
   }
@@ -2179,10 +2214,27 @@ export async function deleteDemoApp(app: DemoAppItem): Promise<void> {
 
 export async function seedDefaultDemoApps(): Promise<number> {
   let syncedCount = 0;
+  const existingUrls = new Set<string>();
+  try {
+    const existingSnap = await getDocs(collection(db, 'demo_apps'));
+    for (const d of existingSnap.docs) {
+      const data = d.data() as Partial<DemoAppItem>;
+      const urlKey = normalizeDemoUrlKey(data.demoUrl || '');
+      if (urlKey) existingUrls.add(urlKey);
+    }
+  } catch (err) {
+    console.warn('Non-fatal preload check in seedDefaultDemoApps:', err);
+  }
+
   for (const app of DEFAULT_DEMO_APPS) {
     const ref = doc(db, 'demo_apps', app.id);
     const snap = await getDoc(ref);
     if (!snap.exists()) {
+      const appUrlKey = normalizeDemoUrlKey(app.demoUrl);
+      if (appUrlKey && existingUrls.has(appUrlKey)) {
+        // Already exists under another document ID — prevent duplicate entries
+        continue;
+      }
       const serialized = buildDemoAppFirestorePayload(app);
       try {
         await setDoc(ref, {
@@ -2190,6 +2242,7 @@ export async function seedDefaultDemoApps(): Promise<number> {
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
+        if (appUrlKey) existingUrls.add(appUrlKey);
         syncedCount += 1;
       } catch (error) {
         handleFirestoreError(error, OperationType.CREATE, `demo_apps/${serialized.id}`);

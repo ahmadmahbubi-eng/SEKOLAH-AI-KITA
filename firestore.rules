@@ -768,7 +768,7 @@ service cloud.firestore {
 
     // 14. Demo Apps Gallery (Public read for visible items, strict Admin RBAC CRUD)
     match /demo_apps/{appId} {
-      allow get: if isValidId(appId) && (isAdmin() || (resource != null && resource.data.isVisible == true));
+      allow get: if isValidId(appId) && (isAdmin() || resource == null || resource.data.isVisible == true);
       allow list: if isAdmin() || resource.data.isVisible == true;
       allow create: if isValidId(appId)
         && isAdmin()
