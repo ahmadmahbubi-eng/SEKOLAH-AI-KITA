@@ -111,13 +111,28 @@ function AppRouter() {
     );
   }
 
-  if (pathname.startsWith('/program/')) {
-    const slug = decodeURIComponent(pathname.slice('/program/'.length)).replace(/\/+$/, '');
-    return <LandingPage navigate={navigate} initialProgramSlug={slug} />;
+  if (
+    pathname.startsWith('/event/') ||
+    pathname.startsWith('/pelatihan/') ||
+    pathname.startsWith('/program/')
+  ) {
+    const prefix = pathname.startsWith('/event/')
+      ? '/event/'
+      : pathname.startsWith('/pelatihan/')
+        ? '/pelatihan/'
+        : '/program/';
+    const slug = decodeURIComponent(pathname.slice(prefix.length)).replace(/\/+$/, '');
+    return <LandingPage navigate={navigate} initialProgramSlug={slug} isDedicatedEventRoute />;
   }
 
   const programQuery = url.searchParams.get('program') || undefined;
-  return <LandingPage navigate={navigate} initialProgramSlug={programQuery} />;
+  return (
+    <LandingPage
+      navigate={navigate}
+      initialProgramSlug={programQuery}
+      isDedicatedEventRoute={Boolean(programQuery)}
+    />
+  );
 }
 
 export default function App() {

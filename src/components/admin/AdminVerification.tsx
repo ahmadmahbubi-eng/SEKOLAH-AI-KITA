@@ -29,6 +29,7 @@ interface AdminVerificationProps {
 export function AdminVerification({ programs, registrations, payments }: AdminVerificationProps) {
   const { toast } = useToast();
   const [filterStatus, setFilterStatus] = useState<'menunggu_verifikasi' | 'all' | 'lunas' | 'ditolak' | 'minta_bukti_ulang'>('menunggu_verifikasi');
+  const [selectedProgramId, setSelectedProgramId] = useState<string>('all');
   const [selectedPaymentId, setSelectedPaymentId] = useState<string | null>(null);
   const [proofBlobUrl, setProofBlobUrl] = useState<string | null>(null);
   const [loadingProof, setLoadingProof] = useState(false);
@@ -37,10 +38,18 @@ export function AdminVerification({ programs, registrations, payments }: AdminVe
   const [reasonNote, setReasonNote] = useState('');
   const [processingAction, setProcessingAction] = useState<string | null>(null);
 
+  const programNameById = useMemo(
+    () => new Map(programs.map((p) => [p.id, p.name])),
+    [programs],
+  );
+
   const filteredPayments = useMemo(() => {
-    if (filterStatus === 'all') return payments;
-    return payments.filter((p) => p.verificationStatus === filterStatus);
-  }, [payments, filterStatus]);
+    return payments.filter((p) => {
+      if (selectedProgramId !== 'all' && p.programId !== selectedProgramId) return false;
+      if (filterStatus !== 'all' && p.verificationStatus !== filterStatus) return false;
+      return true;
+    });
+  }, [payments, filterStatus, selectedProgramId]);
 
   const selectedPayment =
     filteredPayments.find((p) => p.id === selectedPaymentId) || filteredPayments[0] || null;
@@ -129,30 +138,46 @@ export function AdminVerification({ programs, registrations, payments }: AdminVe
           </p>
         </div>
 
-        {/* Status segmented filter */}
-        <div className="flex flex-wrap items-center gap-1 rounded-lg bg-slate-200/70 p-1">
-          {(
-            [
-              { id: 'menunggu_verifikasi', label: 'Menunggu' },
-              { id: 'lunas', label: 'Lunas' },
-              { id: 'minta_bukti_ulang', label: 'Bukti Ulang' },
-              { id: 'ditolak', label: 'Ditolak' },
-              { id: 'all', label: 'Semua' },
-            ] as const
-          ).map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setFilterStatus(tab.id)}
-              className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
-                filterStatus === tab.id
-                  ? 'bg-white text-slate-900 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
+        {/* Event + Status Filters */}
+        <div className="flex flex-wrap items-center gap-2.5">
+          <select
+            value={selectedProgramId}
+            onChange={(e) => setSelectedProgramId(e.target.value)}
+            aria-label="Filter event pelatihan"
+            className="h-9 rounded-lg border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700 focus:border-slate-900 focus:outline-none"
+          >
+            <option value="all">Semua Event Pelatihan</option>
+            {programs.map((prog) => (
+              <option key={prog.id} value={prog.id}>
+                {prog.name}
+              </option>
+            ))}
+          </select>
+
+          <div className="flex flex-wrap items-center gap-1 rounded-lg bg-slate-200/70 p-1">
+            {(
+              [
+                { id: 'menunggu_verifikasi', label: 'Menunggu' },
+                { id: 'lunas', label: 'Lunas' },
+                { id: 'minta_bukti_ulang', label: 'Bukti Ulang' },
+                { id: 'ditolak', label: 'Ditolak' },
+                { id: 'all', label: 'Semua' },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setFilterStatus(tab.id)}
+                className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                  filterStatus === tab.id
+                    ? 'bg-white text-slate-900 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
@@ -213,6 +238,9 @@ export function AdminVerification({ programs, registrations, payments }: AdminVe
                   <p className={`mt-1 text-sm font-semibold ${active ? 'text-white' : 'text-slate-900'}`}>
                     {pay.senderName}
                   </p>
+                  <p className={`mt-0.5 truncate text-[11px] font-medium ${active ? 'text-cyan-200' : 'text-indigo-600'}`}>
+                    {programNameById.get(pay.programId) || matchedReg?.programName || pay.programId}
+                  </p>
                   <p className={`mt-0.5 text-[11px] font-medium ${active ? 'text-slate-300' : 'text-slate-500'}`}>
                     {payPkg.label} · {payPkg.lodgingShortLabel}
                   </p>
@@ -238,6 +266,7 @@ export function AdminVerification({ programs, registrations, payments }: AdminVe
                 <div>
                   <p className="font-mono text-xs font-semibold text-indigo-600">
                     {selectedPayment.registrationNumber}
+                    {selectedProgram ? ` · ${selectedProgram.name}` : ''}
                   </p>
                   <h2 className="mt-0.5 font-display text-xl font-bold text-slate-900">
                     {selectedReg?.fullName || selectedPayment.senderName}

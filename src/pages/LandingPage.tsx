@@ -42,12 +42,14 @@ import { TrainerProfileSection } from '../components/landing/TrainerProfileSecti
 import { useToast } from '../context/ToastContext';
 import {
   DEFAULT_DEMO_APPS,
-  DEFAULT_PRIMARY_TRAINER,
   DEFAULT_PROGRAM,
+  DEFAULT_TRAINERS,
   DEFAULT_WEBSITE_SETTINGS,
+  getProgramFormatLabel,
+  getProgramPackages,
+  getProgramStartingPrice,
+  getProgramStatusLabel,
   PACKAGE_LEARNING_BENEFITS,
-  TRAINING_PACKAGES,
-  TRAINING_PACKAGE_LIST,
 } from '../lib/defaults';
 import { computeRemainingSeats, formatRupiah, toWhatsappLink } from '../lib/format';
 import {
@@ -74,6 +76,7 @@ import type {
 interface LandingPageProps {
   navigate: (path: string) => void;
   initialProgramSlug?: string;
+  isDedicatedEventRoute?: boolean;
 }
 
 const PROBLEMS = [
@@ -259,13 +262,18 @@ function buildFourDayTabs(projects: ProjectItem[]): DayModuleTab[] {
   ];
 }
 
-export function LandingPage({ navigate, initialProgramSlug }: LandingPageProps) {
+export function LandingPage({
+  navigate,
+  initialProgramSlug,
+  isDedicatedEventRoute = false,
+}: LandingPageProps) {
   const { toast } = useToast();
   const [settings, setSettings] = useState<WebsiteSettings>(DEFAULT_WEBSITE_SETTINGS);
   const [programs, setPrograms] = useState<Program[]>([DEFAULT_PROGRAM]);
-  const [trainers, setTrainers] = useState<TrainerProfile[]>([DEFAULT_PRIMARY_TRAINER]);
+  const [trainers, setTrainers] = useState<TrainerProfile[]>(DEFAULT_TRAINERS);
   const [demoApps, setDemoApps] = useState<DemoAppItem[]>(DEFAULT_DEMO_APPS);
   const [selectedProgramId, setSelectedProgramId] = useState<string>(DEFAULT_PROGRAM.id);
+  const [eventFilter, setEventFilter] = useState<'all' | 'open' | 'upcoming' | 'offline' | 'online'>('all');
 
   // Interactive UI & Progressive Disclosure States
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -347,17 +355,61 @@ export function LandingPage({ navigate, initialProgramSlug }: LandingPageProps) 
   }, [facilitiesModalOpen, previewPhoto]);
 
   const activeProgram = programs.find((p) => p.id === selectedProgramId) || programs[0] || DEFAULT_PROGRAM;
+  const isFlagshipProgram = activeProgram.id === DEFAULT_PROGRAM.id;
+  const programPackages = useMemo(() => getProgramPackages(activeProgram), [activeProgram]);
+  const startingPrice = useMemo(() => getProgramStartingPrice(activeProgram), [activeProgram]);
   const remainingSeats = computeRemainingSeats(
     activeProgram.quota,
     activeProgram.confirmedCount,
     activeProgram.reservedCount,
   );
   const isProgramFull = remainingSeats <= 0;
+  const isProgramUpcoming = activeProgram.status === 'upcoming';
   const isProgramClosed = activeProgram.status !== 'open';
   const waLink = toWhatsappLink(
     settings.whatsappNumber || '085121634560',
     `Halo Admin SAKITA, saya ingin bertanya mengenai program ${activeProgram.name}.`,
   );
+
+  // Sync dynamic page title & meta description for dedicated event pages
+  useEffect(() => {
+    const defaultTitle =
+      'Sekolah AI Kita (SAKITA) — Pelatihan AI Intensif & Membangun Aplikasi Tanpa Coding';
+    const nextTitle = isDedicatedEventRoute
+      ? activeProgram.seoTitle?.trim() || `${activeProgram.name} — Sekolah AI Kita (SAKITA)`
+      : defaultTitle;
+    document.title = nextTitle;
+    const metaDesc = document.querySelector('meta[name="description"]');
+    if (metaDesc && isDedicatedEventRoute) {
+      const desc = activeProgram.seoDescription?.trim() || activeProgram.description?.trim();
+      if (desc) metaDesc.setAttribute('content', desc.slice(0, 300));
+    }
+    return () => {
+      document.title = defaultTitle;
+    };
+  }, [isDedicatedEventRoute, activeProgram]);
+
+  // Filter mentors assigned to the active event (falls back to all published mentors if unset)
+  const activeEventTrainers = useMemo(() => {
+    if (!activeProgram.mentorIds || activeProgram.mentorIds.length === 0) {
+      return trainers;
+    }
+    const byId = new Map(trainers.map((t) => [t.id, t]));
+    const assigned = activeProgram.mentorIds
+      .map((id) => byId.get(id))
+      .filter((t): t is TrainerProfile => Boolean(t));
+    return assigned.length > 0 ? assigned : trainers;
+  }, [activeProgram.mentorIds, trainers]);
+
+  const filteredCatalogPrograms = useMemo(() => {
+    return programs.filter((prog) => {
+      if (eventFilter === 'open') return prog.status === 'open';
+      if (eventFilter === 'upcoming') return prog.status === 'upcoming';
+      if (eventFilter === 'offline') return (prog.format || 'offline') === 'offline';
+      if (eventFilter === 'online') return prog.format === 'online' || prog.format === 'hybrid';
+      return true;
+    });
+  }, [programs, eventFilter]);
 
   const isPrimaryShowcase = activeProgram.isFeatured && !initialProgramSlug;
   const heroEyebrow = activeProgram.batchLabel || settings.heroEyebrow || 'PROGRAM PELATIHAN AI SAKITA';
@@ -375,13 +427,30 @@ export function LandingPage({ navigate, initialProgramSlug }: LandingPageProps) 
     () =>
       activeProgram.curriculum && activeProgram.curriculum.length > 0
         ? activeProgram.curriculum
-        : settings.projects?.length
-          ? settings.projects
-          : DEFAULT_WEBSITE_SETTINGS.projects,
-    [activeProgram.curriculum, settings.projects],
+        : isFlagshipProgram
+          ? settings.projects?.length
+            ? settings.projects
+            : DEFAULT_WEBSITE_SETTINGS.projects
+          : [],
+    [activeProgram.curriculum, isFlagshipProgram, settings.projects],
   );
 
-  const fourDayTabs = useMemo(() => buildFourDayTabs(projects), [projects]);
+  const dayTabs: DayModuleTab[] = useMemo(() => {
+    if (activeProgram.daySchedules && activeProgram.daySchedules.length > 0) {
+      return activeProgram.daySchedules.map((d) => ({
+        dayLabel: d.dayLabel,
+        dateNote: d.dateNote || activeProgram.dateLabel,
+        focusTitle: d.focusTitle,
+        summary: d.summary,
+        projects: [],
+        highlights: d.highlights || [],
+      }));
+    }
+    if (isFlagshipProgram) {
+      return buildFourDayTabs(projects);
+    }
+    return [];
+  }, [activeProgram.daySchedules, activeProgram.dateLabel, isFlagshipProgram, projects]);
 
   const liveDemoApps = useMemo(
     () =>
@@ -410,18 +479,25 @@ export function LandingPage({ navigate, initialProgramSlug }: LandingPageProps) 
     .map((line) => line.trim())
     .filter(Boolean);
 
-  const hotelGallery = settings.hotelGallery || [];
+  const showHotelGallery =
+    isFlagshipProgram || activeProgram.location.toLowerCase().includes('grand makmur');
+  const hotelGallery = showHotelGallery ? settings.hotelGallery || [] : [];
   const safeHotelIdx = hotelGallery.length > 0 ? activeHotelIdx % hotelGallery.length : 0;
   const activeHotelPhoto = hotelGallery[safeHotelIdx];
+
+  // Reset active day tab when switching programs
+  useEffect(() => {
+    setActiveDayTab(0);
+  }, [activeProgram.id]);
 
   // Fire Meta Pixel ViewContent once per session per viewed program (non-PII)
   useEffect(() => {
     trackMetaViewContent({
       programId: activeProgram.id,
       programName: activeProgram.name,
-      price: activeProgram.price,
+      price: startingPrice,
     });
-  }, [activeProgram.id, activeProgram.name, activeProgram.price]);
+  }, [activeProgram.id, activeProgram.name, startingPrice]);
 
   const handleTrackWhatsappClick = (source: string) => {
     trackMetaContact({
@@ -436,22 +512,20 @@ export function LandingPage({ navigate, initialProgramSlug }: LandingPageProps) 
 
   const selectProgram = (prog: Program, scrollToTop = false) => {
     setSelectedProgramId(prog.id);
-    const nextPath = `/program/${encodeURIComponent(prog.slug || prog.id)}`;
-    if (window.location.pathname !== nextPath) {
-      window.history.replaceState({}, '', nextPath);
-    }
+    const nextPath = `/event/${encodeURIComponent(prog.slug || prog.id)}`;
+    navigate(nextPath);
     if (scrollToTop) {
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
   };
 
   const handleCopyProgramLink = async (prog: Program) => {
-    const shareUrl = `${window.location.origin}/program/${encodeURIComponent(prog.slug || prog.id)}`;
+    const shareUrl = `${window.location.origin}/event/${encodeURIComponent(prog.slug || prog.id)}`;
     try {
       await navigator.clipboard.writeText(shareUrl);
-      toast('success', 'Link pelatihan berhasil disalin', shareUrl);
+      toast('success', 'Link event pelatihan berhasil disalin', shareUrl);
     } catch {
-      toast('info', 'Salin link pelatihan', shareUrl);
+      toast('info', 'Salin link event pelatihan', shareUrl);
     }
   };
 
@@ -477,13 +551,13 @@ export function LandingPage({ navigate, initialProgramSlug }: LandingPageProps) 
   const navLinks = [
     { href: '#tentang', label: 'Tentang' },
     { href: '#demo-aplikasi', label: 'Demo Aplikasi', highlight: true },
-    { href: '#pemateri', label: 'Pemateri' },
+    { href: '#pemateri', label: 'Mentor' },
     { href: '#materi', label: 'Materi' },
     { href: '#fasilitas', label: 'Paket' },
     { href: '#faq', label: 'FAQ' },
   ];
 
-  const activeDay = fourDayTabs[activeDayTab] || fourDayTabs[0];
+  const activeDay = dayTabs[activeDayTab] || dayTabs[0];
 
   return (
     <div id="beranda" className="min-h-screen overflow-x-hidden bg-[#080F1D] text-[#F8FAFC]">
@@ -563,6 +637,46 @@ export function LandingPage({ navigate, initialProgramSlug }: LandingPageProps) 
       </header>
 
       <main>
+        {/* Dedicated Event Context Bar (Only on /event/:slug, /pelatihan/:slug, /program/:slug) */}
+        {isDedicatedEventRoute && (
+          <div className="border-b border-slate-800/90 bg-[#0B1528]">
+            <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-xs sm:px-6 lg:px-8">
+              <div className="flex flex-wrap items-center gap-2 text-[#CBD5E1]">
+                <button
+                  type="button"
+                  onClick={() => navigate('/')}
+                  className="inline-flex items-center gap-1 font-semibold text-[#22D3EE] transition-colors hover:text-[#67E8F9]"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                  <span>Beranda SAKITA</span>
+                </button>
+                <span className="text-slate-600" aria-hidden="true">
+                  /
+                </span>
+                <span className="font-medium text-white">{activeProgram.name}</span>
+                {activeProgram.format && (
+                  <>
+                    <span className="text-slate-600" aria-hidden="true">
+                      ·
+                    </span>
+                    <span className="text-slate-400">
+                      {getProgramFormatLabel(activeProgram.format)}
+                    </span>
+                  </>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => void handleCopyProgramLink(activeProgram)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-[#080F1D] px-2.5 py-1 text-[11px] font-semibold text-slate-200 transition-colors hover:border-[#22D3EE] hover:text-[#22D3EE]"
+              >
+                <Copy className="h-3 w-3" />
+                <span>Salin Link Event</span>
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* ===================================================================
             01. HERO SECTION (Executive Minimalist — Old Mock Dashboard Removed)
            =================================================================== */}
@@ -611,11 +725,13 @@ export function LandingPage({ navigate, initialProgramSlug }: LandingPageProps) 
                     className="inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-[#22D3EE] px-6 text-sm font-bold text-[#080F1D] transition-all hover:bg-[#22D3EE]/90 whitespace-nowrap shrink-0"
                   >
                     <span>
-                      {isProgramClosed
-                        ? 'Pendaftaran Ditutup'
-                        : isProgramFull
-                          ? 'Lihat Paket & Daftar Tunggu'
-                          : 'Daftar Sekarang'}
+                      {isProgramUpcoming
+                        ? 'Segera Dibuka'
+                        : isProgramClosed
+                          ? 'Pendaftaran Ditutup'
+                          : isProgramFull
+                            ? 'Lihat Paket & Daftar Tunggu'
+                            : 'Daftar Sekarang'}
                     </span>
                     {!isProgramClosed && <ArrowRight className="h-4 w-4" />}
                   </a>
@@ -632,7 +748,7 @@ export function LandingPage({ navigate, initialProgramSlug }: LandingPageProps) 
                   {[
                     activeProgram.durationLabel,
                     `${moduleCount} Proyek Aplikasi Nyata`,
-                    '100% Kelas Praktik',
+                    activeProgram.format ? getProgramFormatLabel(activeProgram.format) : '100% Kelas Praktik',
                     'Tanpa Harus Bisa Coding',
                   ].map((item) => (
                     <div
@@ -646,7 +762,7 @@ export function LandingPage({ navigate, initialProgramSlug }: LandingPageProps) 
                 </div>
               </motion.div>
 
-              {/* Right Column: Clean Executive Investment & Schedule Card (No Fake Simulation) */}
+              {/* Right Column: Clean Executive Investment & Schedule Card */}
               <motion.div
                 initial={{ opacity: 0, y: 12 }}
                 animate={{ opacity: 1, y: 0 }}
@@ -671,28 +787,52 @@ export function LandingPage({ navigate, initialProgramSlug }: LandingPageProps) 
                     <div className="border-b border-slate-800/90 pb-4">
                       <div className="flex items-center justify-between gap-2">
                         <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[#22D3EE]">
-                          Investasi Pelatihan Mulai
+                          {programPackages.length > 1
+                            ? 'Investasi Pelatihan Mulai'
+                            : 'Investasi Pelatihan'}
                         </p>
                         <span
                           className={`text-[11px] font-semibold ${
-                            isProgramClosed || isProgramFull ? 'text-amber-400' : 'text-[#34D399]'
+                            isProgramUpcoming
+                              ? 'text-[#22D3EE]'
+                              : isProgramClosed || isProgramFull
+                                ? 'text-amber-400'
+                                : 'text-[#34D399]'
                           }`}
                         >
-                          {isProgramClosed
-                            ? 'Ditutup'
-                            : isProgramFull
-                              ? 'Daftar Tunggu'
-                              : 'Pendaftaran Dibuka'}
+                          {isProgramUpcoming
+                            ? 'Segera Dibuka'
+                            : isProgramClosed
+                              ? 'Ditutup'
+                              : isProgramFull
+                                ? 'Daftar Tunggu'
+                                : 'Pendaftaran Dibuka'}
                         </span>
                       </div>
                       <p className="mt-1.5 font-mono text-3xl font-bold tracking-tight text-[#F8FAFC] tabular-nums sm:text-4xl">
-                        {formatRupiah(TRAINING_PACKAGES.paket_hemat.price)}
+                        {startingPrice === 0 ? 'Gratis' : formatRupiah(startingPrice)}
                       </p>
                       <p className="mt-1 text-xs text-[#94A3B8]">
-                        Tersedia <strong className="text-[#E2E8F0]">Paket Hemat</strong> (tanpa
-                        penginapan) &{' '}
-                        <strong className="text-[#EBD077]">Paket Premium</strong> (dengan
-                        penginapan).
+                        {isFlagshipProgram ? (
+                          <>
+                            Tersedia <strong className="text-[#E2E8F0]">Paket Hemat</strong> (tanpa
+                            penginapan) &amp;{' '}
+                            <strong className="text-[#EBD077]">Paket Premium</strong> (dengan
+                            penginapan).
+                          </>
+                        ) : programPackages.length > 1 ? (
+                          <>
+                            Tersedia{' '}
+                            <strong className="text-[#E2E8F0]">
+                              {programPackages.length} pilihan paket
+                            </strong>{' '}
+                            sesuai kebutuhan peserta.
+                          </>
+                        ) : (
+                          programPackages[0]?.lodgingDetailLabel ||
+                          programPackages[0]?.lodgingShortLabel ||
+                          'Akses penuh materi praktik & pendampingan bersama mentor SAKITA.'
+                        )}
                       </p>
                     </div>
 
@@ -1056,50 +1196,120 @@ export function LandingPage({ navigate, initialProgramSlug }: LandingPageProps) 
               )}
             </AnimatePresence>
 
-            {/* Automatic Multi-Program Switcher (Only shown when Admin adds >1 active program) */}
+            {/* Automatic Multi-Event Training Catalog (Shown when Admin publishes >1 active event) */}
             {programs.length > 1 && (
-              <div className="mt-6 border-t border-slate-800 pt-5">
-                <p className="font-mono text-xs font-semibold uppercase tracking-[0.14em] text-[#22D3EE]">
-                  Pilihan Pelatihan Aktif ({programs.length} Program)
-                </p>
-                <div className="mt-3 grid grid-cols-1 gap-3.5 md:grid-cols-2 lg:grid-cols-3">
-                  {programs.map((prog) => {
+              <div className="mt-7 border-t border-slate-800 pt-6">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+                  <div>
+                    <p className="font-mono text-xs font-semibold uppercase tracking-[0.14em] text-[#22D3EE]">
+                      Katalog Event &amp; Pelatihan SAKITA ({programs.length} Program)
+                    </p>
+                    <h3 className="mt-1 font-display text-xl font-bold text-[#F8FAFC] sm:text-2xl">
+                      Program &amp; Jadwal Pelatihan Tersedia
+                    </h3>
+                  </div>
+
+                  {/* Filter Controls */}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {(
+                      [
+                        ['all', 'Semua'],
+                        ['open', 'Dibuka'],
+                        ['upcoming', 'Segera Dibuka'],
+                        ['offline', 'Tatap Muka'],
+                        ['online', 'Online / Hybrid'],
+                      ] as const
+                    ).map(([key, label]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => setEventFilter(key)}
+                        className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                          eventFilter === key
+                            ? 'border-[#22D3EE] bg-[#22D3EE]/12 text-[#22D3EE]'
+                            : 'border-slate-800 bg-[#080F1D]/80 text-slate-300 hover:border-slate-700 hover:text-white'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+                  {filteredCatalogPrograms.map((prog) => {
                     const isSelected = prog.id === activeProgram.id;
                     const progFull =
                       computeRemainingSeats(prog.quota, prog.confirmedCount, prog.reservedCount) <= 0;
+                    const progUpcoming = prog.status === 'upcoming';
                     const progClosed = prog.status !== 'open';
+                    const progStartPrice = getProgramStartingPrice(prog);
+                    const mentorNames = (prog.mentorIds || [])
+                      .map((id) => trainers.find((t) => t.id === id)?.fullName)
+                      .filter(Boolean) as string[];
+
                     return (
                       <article
                         key={prog.id}
-                        className={`flex flex-col justify-between rounded-xl border p-4 transition-colors ${
+                        className={`flex flex-col justify-between rounded-2xl border p-4 transition-colors sm:p-5 ${
                           isSelected
                             ? 'border-[#22D3EE] bg-[#0F172A]'
-                            : 'border-slate-800 bg-[#080F1D]/80 hover:border-slate-700'
+                            : 'border-slate-800 bg-[#080F1D]/85 hover:border-slate-700'
                         }`}
                       >
                         <div>
                           <div className="flex items-center justify-between gap-2 text-[11px]">
-                            <span className="font-mono text-[#22D3EE]">{prog.batchLabel}</span>
+                            <span className="truncate font-mono text-[#22D3EE]">
+                              {[prog.batchLabel, prog.format ? getProgramFormatLabel(prog.format) : '']
+                                .filter(Boolean)
+                                .join(' · ')}
+                            </span>
                             <span
-                              className={`font-semibold ${
-                                progClosed || progFull ? 'text-amber-400' : 'text-[#10B981]'
+                              className={`shrink-0 font-semibold ${
+                                progUpcoming
+                                  ? 'text-[#22D3EE]'
+                                  : progClosed || progFull
+                                    ? 'text-amber-400'
+                                    : 'text-[#10B981]'
                               }`}
                             >
-                              {progClosed ? 'Ditutup' : progFull ? 'Daftar Tunggu' : 'Dibuka'}
+                              {progUpcoming
+                                ? getProgramStatusLabel('upcoming')
+                                : progClosed
+                                  ? getProgramStatusLabel(prog.status)
+                                  : progFull
+                                    ? 'Daftar Tunggu'
+                                    : getProgramStatusLabel('open')}
                             </span>
                           </div>
-                          <h4 className="mt-1.5 font-display text-base font-bold text-[#F8FAFC]">
+                          <h4 className="mt-2 font-display text-base font-bold leading-snug text-[#F8FAFC]">
                             {prog.name}
                           </h4>
-                          <p className="mt-1 text-xs text-[#94A3B8]">
+                          {prog.category && (
+                            <p className="mt-0.5 text-[11px] font-medium text-slate-400">
+                              {prog.category}
+                              {prog.eventType ? ` · ${prog.eventType}` : ''}
+                            </p>
+                          )}
+                          <p className="mt-2 text-xs text-[#CBD5E1]">
                             {prog.dateLabel} · {prog.location}
                           </p>
+                          {mentorNames.length > 0 && (
+                            <p className="mt-1 truncate text-[11px] text-slate-400">
+                              Mentor: {mentorNames.join(', ')}
+                            </p>
+                          )}
+                          <p className="mt-3 font-mono text-sm font-bold text-[#EBD077] tabular-nums">
+                            {progStartPrice === 0
+                              ? 'Gratis'
+                              : `Mulai ${formatRupiah(progStartPrice)}`}
+                          </p>
                         </div>
-                        <div className="mt-3.5 flex items-center gap-2 border-t border-slate-800/80 pt-3">
+                        <div className="mt-4 flex items-center gap-2 border-t border-slate-800/80 pt-3">
                           <button
                             type="button"
                             onClick={() => selectProgram(prog, true)}
-                            className={`inline-flex h-9 flex-1 items-center justify-center rounded-lg border px-3 text-xs font-semibold transition-colors ${
+                            className={`inline-flex h-9 flex-1 items-center justify-center rounded-lg border px-3 text-xs font-semibold transition-colors whitespace-nowrap ${
                               isSelected
                                 ? 'border-[#22D3EE]/60 bg-[#22D3EE]/10 text-[#22D3EE]'
                                 : 'border-slate-700 bg-[#0F172A] text-[#F8FAFC] hover:border-slate-500'
@@ -1109,17 +1319,32 @@ export function LandingPage({ navigate, initialProgramSlug }: LandingPageProps) 
                           </button>
                           <button
                             type="button"
+                            onClick={() => void handleCopyProgramLink(prog)}
+                            aria-label={`Salin link ${prog.name}`}
+                            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-700 bg-[#0F172A] text-slate-300 transition-colors hover:border-[#22D3EE] hover:text-[#22D3EE]"
+                          >
+                            <Copy className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
                             disabled={progClosed}
                             onClick={() => goToRegister(prog.id)}
-                            className="inline-flex h-9 flex-1 items-center justify-center gap-1 rounded-lg bg-[#22D3EE] px-3 text-xs font-bold text-[#080F1D] hover:bg-[#22D3EE]/90 disabled:opacity-50"
+                            className="inline-flex h-9 flex-1 items-center justify-center gap-1 rounded-lg bg-[#22D3EE] px-3 text-xs font-bold text-[#080F1D] hover:bg-[#22D3EE]/90 disabled:opacity-50 whitespace-nowrap"
                           >
-                            <span>{progClosed ? 'Ditutup' : 'Daftar'}</span>
+                            <span>
+                              {progUpcoming ? 'Segera' : progClosed ? 'Ditutup' : 'Daftar'}
+                            </span>
                           </button>
                         </div>
                       </article>
                     );
                   })}
                 </div>
+                {filteredCatalogPrograms.length === 0 && (
+                  <p className="mt-4 rounded-xl border border-slate-800 bg-[#080F1D]/60 p-4 text-center text-xs text-slate-400">
+                    Belum ada event pada kategori filter ini. Pilih “Semua” untuk melihat seluruh jadwal pelatihan.
+                  </p>
+                )}
               </div>
             )}
           </div>
@@ -1134,10 +1359,10 @@ export function LandingPage({ navigate, initialProgramSlug }: LandingPageProps) 
         />
 
         {/* ===================================================================
-            05. PROFIL PEMATERI UTAMA (Compact Editorial + Responsive Modal)
+            05. KENALI MENTOR SAKITA (Multi-Mentor Editorial Showcase)
            =================================================================== */}
         <TrainerProfileSection
-          trainers={trainers}
+          trainers={activeEventTrainers}
           activeProgram={activeProgram}
           moduleCount={moduleCount}
           onRegister={() => goToRegister()}
@@ -1191,114 +1416,155 @@ export function LandingPage({ navigate, initialProgramSlug }: LandingPageProps) 
             <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
               <div className="max-w-2xl">
                 <p className="font-mono text-xs font-semibold uppercase tracking-[0.14em] text-[#22D3EE]">
-                  Kurikulum {moduleCount} Proyek Aplikasi · Alur Praktik 4 Hari · {activeProgram.dateLabel}
+                  Kurikulum {moduleCount} Proyek Aplikasi · {activeProgram.durationLabel} · {activeProgram.dateLabel}
                 </p>
                 <h2 className="mt-2 font-display text-2xl font-bold tracking-tight text-[#F8FAFC] sm:text-3xl lg:text-4xl [text-wrap:balance]">
                   Materi {moduleCount} Proyek Nyata &amp; Jadwal Praktik
                 </h2>
               </div>
 
-              <button
-                type="button"
-                onClick={() => setShowDeliverables((v) => !v)}
-                aria-expanded={showDeliverables}
-                className="inline-flex h-9 w-fit items-center gap-1.5 rounded-lg border border-slate-700 bg-[#0F172A] px-3.5 text-xs font-semibold text-[#E2E8F0] transition-colors hover:border-[#22D3EE] hover:text-[#22D3EE] whitespace-nowrap"
-              >
-                <span>
-                  {showDeliverables ? 'Tutup Output Peserta' : 'Lihat 8 Output yang Dibawa Pulang'}
-                </span>
-                <ChevronDown
-                  className={`h-3.5 w-3.5 transition-transform duration-200 ${
-                    showDeliverables ? 'rotate-180 text-[#22D3EE]' : ''
-                  }`}
-                />
-              </button>
-            </div>
-
-            {/* Horizontal Day Tabs */}
-            <div
-              role="tablist"
-              aria-label="Alur Pelatihan 4 Hari"
-              className="mt-5 flex gap-2 overflow-x-auto pb-1 no-scrollbar sm:mt-6"
-            >
-              {fourDayTabs.map((tab, idx) => {
-                const isActive = idx === activeDayTab;
-                return (
-                  <button
-                    key={tab.dayLabel}
-                    type="button"
-                    role="tab"
-                    aria-selected={isActive}
-                    onClick={() => setActiveDayTab(idx)}
-                    className={`flex shrink-0 flex-col items-start rounded-xl border px-4 py-2.5 text-left transition-all ${
-                      isActive
-                        ? 'border-[#22D3EE] bg-[#22D3EE]/12 text-[#F8FAFC]'
-                        : 'border-slate-800 bg-[#0F172A]/70 text-[#94A3B8] hover:border-slate-700 hover:text-[#E2E8F0]'
-                    }`}
-                  >
-                    <span
-                      className={`font-display text-sm font-bold ${
-                        isActive ? 'text-[#22D3EE]' : 'text-[#F8FAFC]'
-                      }`}
-                    >
-                      {tab.dayLabel}
-                    </span>
-                    <span className="text-[11px] opacity-85">{tab.dateNote}</span>
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Active Tab Panel */}
-            <div
-              role="tabpanel"
-              className="mt-4 rounded-2xl border border-slate-800 bg-[#0F172A]/75 p-5 sm:p-6"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3.5">
-                <div>
-                  <span className="font-mono text-xs font-semibold text-[#22D3EE]">
-                    {activeDay.dayLabel} · {activeDay.dateNote}
+              {isFlagshipProgram && (
+                <button
+                  type="button"
+                  onClick={() => setShowDeliverables((v) => !v)}
+                  aria-expanded={showDeliverables}
+                  className="inline-flex h-9 w-fit items-center gap-1.5 rounded-lg border border-slate-700 bg-[#0F172A] px-3.5 text-xs font-semibold text-[#E2E8F0] transition-colors hover:border-[#22D3EE] hover:text-[#22D3EE] whitespace-nowrap"
+                >
+                  <span>
+                    {showDeliverables ? 'Tutup Output Peserta' : 'Lihat 8 Output yang Dibawa Pulang'}
                   </span>
-                  <h3 className="mt-1 font-display text-lg font-bold text-[#F8FAFC] sm:text-xl">
-                    {activeDay.focusTitle}
-                  </h3>
+                  <ChevronDown
+                    className={`h-3.5 w-3.5 transition-transform duration-200 ${
+                      showDeliverables ? 'rotate-180 text-[#22D3EE]' : ''
+                    }`}
+                  />
+                </button>
+              )}
+            </div>
+
+            {dayTabs.length > 0 && activeDay ? (
+              <>
+                {/* Horizontal Day Tabs */}
+                <div
+                  role="tablist"
+                  aria-label="Alur Jadwal Pelatihan"
+                  className="mt-5 flex gap-2 overflow-x-auto pb-1 no-scrollbar sm:mt-6"
+                >
+                  {dayTabs.map((tab, idx) => {
+                    const isActive = idx === activeDayTab;
+                    return (
+                      <button
+                        key={`${tab.dayLabel}-${idx}`}
+                        type="button"
+                        role="tab"
+                        aria-selected={isActive}
+                        onClick={() => setActiveDayTab(idx)}
+                        className={`flex shrink-0 flex-col items-start rounded-xl border px-4 py-2.5 text-left transition-all ${
+                          isActive
+                            ? 'border-[#22D3EE] bg-[#22D3EE]/12 text-[#F8FAFC]'
+                            : 'border-slate-800 bg-[#0F172A]/70 text-[#94A3B8] hover:border-slate-700 hover:text-[#E2E8F0]'
+                        }`}
+                      >
+                        <span
+                          className={`font-display text-sm font-bold ${
+                            isActive ? 'text-[#22D3EE]' : 'text-[#F8FAFC]'
+                          }`}
+                        >
+                          {tab.dayLabel}
+                        </span>
+                        <span className="text-[11px] opacity-85">{tab.dateNote}</span>
+                      </button>
+                    );
+                  })}
                 </div>
-              </div>
 
-              <p className="mt-3 text-sm leading-relaxed text-[#CBD5E1]">{activeDay.summary}</p>
-
-              {/* Projects Practiced on Selected Day */}
-              {activeDay.projects.length > 0 && (
-                <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-3">
-                  {activeDay.projects.map((proj) => (
-                    <div
-                      key={`${proj.number}-${proj.title}`}
-                      className="rounded-xl border border-slate-800/90 bg-[#080F1D]/80 p-4"
-                    >
-                      <span className="font-mono text-[11px] font-semibold text-[#22D3EE] tabular-nums">
-                        PROYEK {proj.number}
+                {/* Active Tab Panel */}
+                <div
+                  role="tabpanel"
+                  className="mt-4 rounded-2xl border border-slate-800 bg-[#0F172A]/75 p-5 sm:p-6"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3.5">
+                    <div>
+                      <span className="font-mono text-xs font-semibold text-[#22D3EE]">
+                        {activeDay.dayLabel} · {activeDay.dateNote}
                       </span>
-                      <h4 className="mt-1 font-display text-sm font-bold text-[#F8FAFC]">
-                        {proj.title}
-                      </h4>
-                      <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-[#94A3B8]">
+                      <h3 className="mt-1 font-display text-lg font-bold text-[#F8FAFC] sm:text-xl">
+                        {activeDay.focusTitle}
+                      </h3>
+                    </div>
+                  </div>
+
+                  {activeDay.summary && (
+                    <p className="mt-3 text-sm leading-relaxed text-[#CBD5E1]">
+                      {activeDay.summary}
+                    </p>
+                  )}
+
+                  {/* Projects Practiced on Selected Day */}
+                  {activeDay.projects.length > 0 && (
+                    <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-3">
+                      {activeDay.projects.map((proj) => (
+                        <div
+                          key={`${proj.number}-${proj.title}`}
+                          className="rounded-xl border border-slate-800/90 bg-[#080F1D]/80 p-4"
+                        >
+                          <span className="font-mono text-[11px] font-semibold text-[#22D3EE] tabular-nums">
+                            PROYEK {proj.number}
+                          </span>
+                          <h4 className="mt-1 font-display text-sm font-bold text-[#F8FAFC]">
+                            {proj.title}
+                          </h4>
+                          <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-[#94A3B8]">
+                            {proj.description}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Daily Workshop Focus Points */}
+                  {activeDay.highlights.length > 0 && (
+                    <ul className="mt-4 space-y-2 border-t border-slate-800/80 pt-4">
+                      {activeDay.highlights.map((hl) => (
+                        <li
+                          key={hl}
+                          className="flex items-start gap-2.5 text-xs text-[#CBD5E1] sm:text-sm"
+                        >
+                          <Check className="mt-0.5 h-4 w-4 shrink-0 text-[#10B981]" />
+                          <span>{hl}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              </>
+            ) : projects.length > 0 ? (
+              <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {projects.map((proj) => (
+                  <div
+                    key={`${proj.number}-${proj.title}`}
+                    className="rounded-2xl border border-slate-800/90 bg-[#0F172A]/75 p-5"
+                  >
+                    <span className="font-mono text-[11px] font-semibold text-[#22D3EE] tabular-nums">
+                      MODUL {proj.number}
+                    </span>
+                    <h3 className="mt-1.5 font-display text-base font-bold text-[#F8FAFC]">
+                      {proj.title}
+                    </h3>
+                    {proj.description && (
+                      <p className="mt-1.5 text-xs leading-relaxed text-[#94A3B8]">
                         {proj.description}
                       </p>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {/* Daily Workshop Focus Points */}
-              <ul className="mt-4 space-y-2 border-t border-slate-800/80 pt-4">
-                {activeDay.highlights.map((hl) => (
-                  <li key={hl} className="flex items-start gap-2.5 text-xs text-[#CBD5E1] sm:text-sm">
-                    <Check className="mt-0.5 h-4 w-4 shrink-0 text-[#10B981]" />
-                    <span>{hl}</span>
-                  </li>
+                    )}
+                    {proj.benefit && (
+                      <p className="mt-2.5 border-t border-slate-800/80 pt-2.5 text-xs text-[#CBD5E1]">
+                        {proj.benefit}
+                      </p>
+                    )}
+                  </div>
                 ))}
-              </ul>
-            </div>
+              </div>
+            ) : null}
 
             {/* Expandable 8 Participant Deliverables */}
             <AnimatePresence initial={false}>
@@ -1352,7 +1618,7 @@ export function LandingPage({ navigate, initialProgramSlug }: LandingPageProps) 
                   {activeProgram.location}
                 </h2>
                 <p className="mt-2 text-sm leading-relaxed text-[#CBD5E1]">
-                  Pelaksanaan tatap muka 4 hari intensif di suasana belajar yang kondusif, eksklusif
+                  Pelaksanaan {getProgramFormatLabel(activeProgram.format).toLowerCase()} ({activeProgram.durationLabel}) yang kondusif, eksklusif
                   untuk maksimal {activeProgram.quota} peserta.
                 </p>
 
@@ -1364,9 +1630,9 @@ export function LandingPage({ navigate, initialProgramSlug }: LandingPageProps) 
                     </p>
                   </div>
                   <div className="rounded-xl border border-slate-800 bg-[#0F172A] p-3.5">
-                    <p className="text-[#94A3B8]">Durasi & Kuota</p>
+                    <p className="text-[#94A3B8]">Durasi &amp; Kuota</p>
                     <p className="mt-0.5 font-display text-sm font-bold text-[#F8FAFC] tabular-nums">
-                      4 Hari · Maks. {activeProgram.quota}
+                      {activeProgram.durationLabel} · Maks. {activeProgram.quota}
                     </p>
                   </div>
                 </div>
@@ -1377,16 +1643,18 @@ export function LandingPage({ navigate, initialProgramSlug }: LandingPageProps) 
                   />
                 </div>
 
-                <div className="mt-4">
-                  <button
-                    type="button"
-                    onClick={() => setFacilitiesModalOpen(true)}
-                    className="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-slate-700 bg-[#0F172A] px-4 text-xs font-semibold text-[#F8FAFC] transition-colors hover:border-[#22D3EE] hover:text-[#22D3EE] sm:text-sm"
-                  >
-                    <Building2 className="h-4 w-4 text-[#22D3EE]" />
-                    <span>Lihat Fasilitas Lengkap & Galeri Hotel</span>
-                  </button>
-                </div>
+                {showHotelGallery && (
+                  <div className="mt-4">
+                    <button
+                      type="button"
+                      onClick={() => setFacilitiesModalOpen(true)}
+                      className="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-slate-700 bg-[#0F172A] px-4 text-xs font-semibold text-[#F8FAFC] transition-colors hover:border-[#22D3EE] hover:text-[#22D3EE] sm:text-sm"
+                    >
+                      <Building2 className="h-4 w-4 text-[#22D3EE]" />
+                      <span>Lihat Fasilitas Lengkap &amp; Galeri Hotel</span>
+                    </button>
+                  </div>
+                )}
               </div>
 
               {/* Right: 1 Primary Real Hotel Photo + Swipeable Carousel */}
@@ -1500,25 +1768,44 @@ export function LandingPage({ navigate, initialProgramSlug }: LandingPageProps) 
           <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
             <div className="mx-auto max-w-3xl text-center">
               <p className="font-mono text-xs font-semibold uppercase tracking-[0.14em] text-[#22D3EE]">
-                Investasi Pendidikan & Pilihan Paket
+                Investasi Pendidikan &amp; Pilihan Paket
               </p>
               <h2 className="mt-2 font-display text-2xl font-bold tracking-tight text-[#F8FAFC] sm:text-3xl lg:text-4xl [text-wrap:balance]">
                 Investasi Terjangkau, Peluang Tak Terbatas.
               </h2>
               <p className="mt-2 text-sm leading-relaxed text-[#E2E8F0] sm:text-base [text-wrap:balance]">
-                Mulai dari Rp1.950.000, kamu sudah bisa belajar membangun 10 aplikasi nyata dan
-                membuka peluang penghasilan baru di era AI.{' '}
-                <span className="font-semibold text-[#22D3EE]">
-                  Dua Pilihan Paket, Satu Kualitas Pembelajaran.
-                </span>
+                {isFlagshipProgram ? (
+                  <>
+                    Mulai dari Rp1.950.000, kamu sudah bisa belajar membangun 10 aplikasi nyata dan
+                    membuka peluang penghasilan baru di era AI.{' '}
+                    <span className="font-semibold text-[#22D3EE]">
+                      Dua Pilihan Paket, Satu Kualitas Pembelajaran.
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    {startingPrice === 0
+                      ? 'Program pelatihan terbuka untuk mempercepat penguasaan AI praktis bersama mentor SAKITA.'
+                      : `Mulai dari ${formatRupiah(startingPrice)}, ikuti ${activeProgram.name} bersama praktisi AI SAKITA.`}
+                  </>
+                )}
               </p>
             </div>
 
-            {/* Side-by-Side Pricing Cards */}
-            <div className="mt-5 grid grid-cols-1 gap-4 sm:mt-6 lg:grid-cols-2 lg:items-start lg:gap-5">
-              {TRAINING_PACKAGE_LIST.map((pkg) => {
+            {/* Dynamic Side-by-Side Pricing Cards */}
+            <div
+              className={`mt-5 grid grid-cols-1 gap-4 sm:mt-6 lg:items-start lg:gap-5 ${
+                programPackages.length === 1
+                  ? 'mx-auto max-w-xl'
+                  : programPackages.length === 2
+                    ? 'lg:grid-cols-2'
+                    : 'lg:grid-cols-3'
+              }`}
+            >
+              {programPackages.map((pkg) => {
                 const isGold = pkg.accent === 'gold';
                 const isExpanded = Boolean(expandedPackages[pkg.code]);
+                const facilitiesList = pkg.confirmedFacilities || [];
                 return (
                   <article
                     key={pkg.code}
@@ -1528,7 +1815,7 @@ export function LandingPage({ navigate, initialProgramSlug }: LandingPageProps) 
                         : 'border-[#22D3EE]/40 bg-gradient-to-b from-[#0F172A] to-[#080F1D] shadow-[0_20px_50px_-28px_rgba(34,211,238,0.2)]'
                     }`}
                   >
-                    {/* Header: Package Name + Lodging Clarity + Highlight */}
+                    {/* Header: Package Name + Subtitle + Highlight */}
                     <div className="flex flex-wrap items-start justify-between gap-2.5">
                       <div>
                         <p
@@ -1538,44 +1825,59 @@ export function LandingPage({ navigate, initialProgramSlug }: LandingPageProps) 
                         >
                           {pkg.name}
                         </p>
-                        <p className="mt-1 text-sm font-semibold text-[#F8FAFC]">
-                          {pkg.lodgingShortLabel}
-                        </p>
+                        {pkg.lodgingShortLabel && (
+                          <p className="mt-1 text-sm font-semibold text-[#F8FAFC]">
+                            {pkg.lodgingShortLabel}
+                          </p>
+                        )}
                       </div>
-                      <span
-                        className={`inline-flex items-center rounded-md border px-2.5 py-1 text-xs font-semibold ${
-                          isGold
-                            ? 'border-[#D4AF37]/45 bg-[#D4AF37]/12 text-[#EBD077]'
-                            : 'border-[#10B981]/45 bg-[#10B981]/12 text-[#34D399]'
-                        }`}
-                      >
-                        {pkg.highlightLabel}
-                      </span>
+                      {pkg.highlightLabel && (
+                        <span
+                          className={`inline-flex items-center rounded-md border px-2.5 py-1 text-xs font-semibold ${
+                            isGold
+                              ? 'border-[#D4AF37]/45 bg-[#D4AF37]/12 text-[#EBD077]'
+                              : 'border-[#10B981]/45 bg-[#10B981]/12 text-[#34D399]'
+                          }`}
+                        >
+                          {pkg.highlightLabel}
+                        </span>
+                      )}
                     </div>
 
                     {/* Price */}
                     <div className="mt-4 flex items-baseline gap-2 border-b border-slate-800/90 pb-4">
                       <span className="font-mono text-3xl font-bold tracking-tight text-[#F8FAFC] tabular-nums sm:text-4xl">
-                        {formatRupiah(pkg.price)}
+                        {pkg.price === 0 ? 'Gratis' : formatRupiah(pkg.price)}
                       </span>
                       <span className="text-xs text-[#94A3B8]">/ peserta</span>
                     </div>
 
-                    {/* Concise Lodging Clarification */}
-                    <p
-                      className={`mt-3.5 rounded-xl border px-3.5 py-2.5 text-xs leading-relaxed ${
-                        isGold
-                          ? 'border-[#D4AF37]/30 bg-[#D4AF37]/8 text-[#F5E6B3]'
-                          : 'border-slate-700/90 bg-[#080F1D]/80 text-[#CBD5E1]'
-                      }`}
-                    >
-                      <strong className={isGold ? 'text-[#EBD077]' : 'text-[#22D3EE]'}>
-                        Penginapan:{' '}
-                      </strong>
-                      {pkg.includesLodging
-                        ? 'Termasuk fasilitas penginapan di Hotel Grand Makmur, Jambi selama pelatihan.'
-                        : 'Tidak termasuk penginapan hotel. Seluruh materi, praktik 10 aplikasi, dan kualitas pembelajaran sama penuh.'}
-                    </p>
+                    {/* Concise Clarification */}
+                    {(isFlagshipProgram || pkg.lodgingDetailLabel || pkg.includesLodging) && (
+                      <p
+                        className={`mt-3.5 rounded-xl border px-3.5 py-2.5 text-xs leading-relaxed ${
+                          isGold
+                            ? 'border-[#D4AF37]/30 bg-[#D4AF37]/8 text-[#F5E6B3]'
+                            : 'border-slate-700/90 bg-[#080F1D]/80 text-[#CBD5E1]'
+                        }`}
+                      >
+                        {isFlagshipProgram ? (
+                          <>
+                            <strong className={isGold ? 'text-[#EBD077]' : 'text-[#22D3EE]'}>
+                              Penginapan:{' '}
+                            </strong>
+                            {pkg.includesLodging
+                              ? 'Termasuk fasilitas penginapan di Hotel Grand Makmur, Jambi selama pelatihan.'
+                              : 'Tidak termasuk penginapan hotel. Seluruh materi, praktik 10 aplikasi, dan kualitas pembelajaran sama penuh.'}
+                          </>
+                        ) : (
+                          pkg.lodgingDetailLabel ||
+                          (pkg.includesLodging
+                            ? 'Termasuk fasilitas penginapan sesuai ketentuan program.'
+                            : 'Akses penuh seluruh materi dan sesi praktik pelatihan.')
+                        )}
+                      </p>
+                    )}
 
                     {/* Primary CTA Always Immediately Visible */}
                     <div className="mt-4">
@@ -1590,82 +1892,98 @@ export function LandingPage({ navigate, initialProgramSlug }: LandingPageProps) 
                         }`}
                       >
                         <span>
-                          {isProgramClosed
-                            ? 'Pendaftaran Ditutup'
-                            : isProgramFull
-                              ? `${pkg.ctaLabel} (Daftar Tunggu)`
-                              : pkg.ctaLabel}
+                          {isProgramUpcoming
+                            ? 'Segera Dibuka'
+                            : isProgramClosed
+                              ? 'Pendaftaran Ditutup'
+                              : isProgramFull
+                                ? `${pkg.ctaLabel} (Daftar Tunggu)`
+                                : pkg.ctaLabel}
                         </span>
                         {!isProgramClosed && <ArrowRight className="h-4 w-4" />}
                       </button>
                     </div>
 
                     {/* Progressive Disclosure Toggle: Lihat Rincian Fasilitas */}
-                    <button
-                      type="button"
-                      onClick={() => togglePackageDetails(pkg.code)}
-                      aria-expanded={isExpanded}
-                      className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-800 bg-[#080F1D]/60 py-2 text-xs font-semibold text-[#CBD5E1] transition-colors hover:border-slate-700 hover:text-[#F8FAFC]"
-                    >
-                      <span>{isExpanded ? 'Tutup Rincian Fasilitas' : 'Lihat Rincian Fasilitas'}</span>
-                      <ChevronDown
-                        className={`h-3.5 w-3.5 transition-transform duration-200 ${
-                          isExpanded ? 'rotate-180 text-[#22D3EE]' : ''
-                        }`}
-                      />
-                    </button>
-
-                    <AnimatePresence initial={false}>
-                      {isExpanded && (
-                        <motion.div
-                          initial={{ height: 0, opacity: 0 }}
-                          animate={{ height: 'auto', opacity: 1 }}
-                          exit={{ height: 0, opacity: 0 }}
-                          transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-                          className="overflow-hidden"
+                    {(isFlagshipProgram || facilitiesList.length > 0) && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => togglePackageDetails(pkg.code)}
+                          aria-expanded={isExpanded}
+                          className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-800 bg-[#080F1D]/60 py-2 text-xs font-semibold text-[#CBD5E1] transition-colors hover:border-slate-700 hover:text-[#F8FAFC]"
                         >
-                          <div className="mt-4 space-y-4 border-t border-slate-800/80 pt-4">
-                            <div>
-                              <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[#94A3B8]">
-                                Materi & Kualitas Pembelajaran (Sama di Kedua Paket)
-                              </h3>
-                              <ul className="mt-2.5 space-y-2">
-                                {PACKAGE_LEARNING_BENEFITS.map((item) => (
-                                  <li
-                                    key={item}
-                                    className="flex items-start gap-2 text-xs text-[#F8FAFC] sm:text-[13px]"
-                                  >
-                                    <Check
-                                      className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${
-                                        isGold ? 'text-[#EBD077]' : 'text-[#22D3EE]'
-                                      }`}
-                                    />
-                                    <span>{item}</span>
-                                  </li>
-                                ))}
-                              </ul>
-                            </div>
+                          <span>
+                            {isExpanded ? 'Tutup Rincian Fasilitas' : 'Lihat Rincian Fasilitas'}
+                          </span>
+                          <ChevronDown
+                            className={`h-3.5 w-3.5 transition-transform duration-200 ${
+                              isExpanded ? 'rotate-180 text-[#22D3EE]' : ''
+                            }`}
+                          />
+                        </button>
 
-                            <div className="border-t border-slate-800/80 pt-3.5">
-                              <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[#94A3B8]">
-                                Fasilitas Pelatihan yang Termasuk
-                              </h3>
-                              <ul className="mt-2.5 space-y-2">
-                                {pkg.confirmedFacilities.map((fac) => (
-                                  <li
-                                    key={fac}
-                                    className="flex items-start gap-2 text-xs text-[#CBD5E1] sm:text-[13px]"
+                        <AnimatePresence initial={false}>
+                          {isExpanded && (
+                            <motion.div
+                              initial={{ height: 0, opacity: 0 }}
+                              animate={{ height: 'auto', opacity: 1 }}
+                              exit={{ height: 0, opacity: 0 }}
+                              transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+                              className="overflow-hidden"
+                            >
+                              <div className="mt-4 space-y-4 border-t border-slate-800/80 pt-4">
+                                {isFlagshipProgram && (
+                                  <div>
+                                    <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[#94A3B8]">
+                                      Materi &amp; Kualitas Pembelajaran (Sama di Kedua Paket)
+                                    </h3>
+                                    <ul className="mt-2.5 space-y-2">
+                                      {PACKAGE_LEARNING_BENEFITS.map((item) => (
+                                        <li
+                                          key={item}
+                                          className="flex items-start gap-2 text-xs text-[#F8FAFC] sm:text-[13px]"
+                                        >
+                                          <Check
+                                            className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${
+                                              isGold ? 'text-[#EBD077]' : 'text-[#22D3EE]'
+                                            }`}
+                                          />
+                                          <span>{item}</span>
+                                        </li>
+                                      ))}
+                                    </ul>
+                                  </div>
+                                )}
+
+                                {facilitiesList.length > 0 && (
+                                  <div
+                                    className={
+                                      isFlagshipProgram ? 'border-t border-slate-800/80 pt-3.5' : ''
+                                    }
                                   >
-                                    <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#10B981]" />
-                                    <span>{fac}</span>
-                                  </li>
-                                ))}
-                              </ul>
-                            </div>
-                          </div>
-                        </motion.div>
-                      )}
-                    </AnimatePresence>
+                                    <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[#94A3B8]">
+                                      Fasilitas Pelatihan yang Termasuk
+                                    </h3>
+                                    <ul className="mt-2.5 space-y-2">
+                                      {facilitiesList.map((fac) => (
+                                        <li
+                                          key={fac}
+                                          className="flex items-start gap-2 text-xs text-[#CBD5E1] sm:text-[13px]"
+                                        >
+                                          <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#10B981]" />
+                                          <span>{fac}</span>
+                                        </li>
+                                      ))}
+                                    </ul>
+                                  </div>
+                                )}
+                              </div>
+                            </motion.div>
+                          )}
+                        </AnimatePresence>
+                      </>
+                    )}
                   </article>
                 );
               })}
@@ -1841,9 +2159,9 @@ export function LandingPage({ navigate, initialProgramSlug }: LandingPageProps) 
                 Baru.
               </h2>
               <p className="mx-auto mt-3 max-w-2xl text-sm leading-relaxed text-[#CBD5E1]">
-                {activeProgram.dateLabel} · {activeProgram.location} · Mulai{' '}
-                {formatRupiah(TRAINING_PACKAGES.paket_hemat.price)} · Kuota Terbatas{' '}
-                {activeProgram.quota} Peserta.
+                {activeProgram.dateLabel} · {activeProgram.location} ·{' '}
+                {startingPrice === 0 ? 'Gratis' : `Mulai ${formatRupiah(startingPrice)}`} · Kuota
+                Terbatas {activeProgram.quota} Peserta.
               </p>
 
               <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
@@ -1967,7 +2285,7 @@ export function LandingPage({ navigate, initialProgramSlug }: LandingPageProps) 
                 Investasi Mulai
               </p>
               <p className="font-mono text-sm font-bold text-[#F8FAFC] tabular-nums">
-                {formatRupiah(TRAINING_PACKAGES.paket_hemat.price)}
+                {startingPrice === 0 ? 'Gratis' : formatRupiah(startingPrice)}
               </p>
             </div>
 
@@ -2039,34 +2357,42 @@ export function LandingPage({ navigate, initialProgramSlug }: LandingPageProps) 
             </div>
 
             <div className="overflow-y-auto p-5 sm:p-6">
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div className="rounded-xl border border-slate-800 bg-[#080F1D]/80 p-4">
-                  <p className="font-mono text-[11px] font-semibold text-[#22D3EE]">
-                    Fasilitas Pelatihan (Paket Hemat & Premium)
-                  </p>
-                  <ul className="mt-2.5 space-y-1.5 text-xs text-[#CBD5E1]">
-                    {TRAINING_PACKAGES.paket_hemat.confirmedFacilities.map((fac) => (
-                      <li key={fac} className="flex items-start gap-2">
-                        <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#10B981]" />
-                        <span>{fac}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-
-                <div className="rounded-xl border border-[#D4AF37]/30 bg-[#080F1D]/80 p-4">
-                  <p className="font-mono text-[11px] font-semibold text-[#EBD077]">
-                    Tambahan Penginapan (Paket Premium)
-                  </p>
-                  <ul className="mt-2.5 space-y-1.5 text-xs text-[#CBD5E1]">
-                    {TRAINING_PACKAGES.paket_premium.confirmedFacilities.map((fac) => (
-                      <li key={fac} className="flex items-start gap-2">
-                        <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#EBD077]" />
-                        <span>{fac}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
+              <div
+                className={`grid grid-cols-1 gap-3 ${
+                  programPackages.length > 1 ? 'sm:grid-cols-2' : ''
+                }`}
+              >
+                {programPackages.map((pkg) => {
+                  const isGold = pkg.accent === 'gold';
+                  return (
+                    <div
+                      key={pkg.code}
+                      className={`rounded-xl border bg-[#080F1D]/80 p-4 ${
+                        isGold ? 'border-[#D4AF37]/30' : 'border-slate-800'
+                      }`}
+                    >
+                      <p
+                        className={`font-mono text-[11px] font-semibold ${
+                          isGold ? 'text-[#EBD077]' : 'text-[#22D3EE]'
+                        }`}
+                      >
+                        {pkg.name} ({pkg.price === 0 ? 'Gratis' : formatRupiah(pkg.price)})
+                      </p>
+                      <ul className="mt-2.5 space-y-1.5 text-xs text-[#CBD5E1]">
+                        {(pkg.confirmedFacilities || []).map((fac) => (
+                          <li key={fac} className="flex items-start gap-2">
+                            <Check
+                              className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${
+                                isGold ? 'text-[#EBD077]' : 'text-[#10B981]'
+                              }`}
+                            />
+                            <span>{fac}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  );
+                })}
               </div>
 
               {hotelGallery.length > 0 && (

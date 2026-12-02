@@ -266,7 +266,7 @@ export function AdminOverview({
           />
         </div>
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
-          <span>Dihitung eksklusif dari pembayaran yang telah disetujui Lunas oleh admin. Kuota 30 kursi berlaku gabungan seluruh paket.</span>
+          <span>Dihitung eksklusif dari pembayaran yang telah disetujui Lunas oleh admin. Kuota {stats.totalQuota} kursi berlaku gabungan seluruh paket aktif.</span>
           {stats.menunggu > 0 && (
             <button
               type="button"

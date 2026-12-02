@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import * as XLSX from 'xlsx';
 import { BedDouble, Download, Printer, Shield, Wallet } from 'lucide-react';
 import { useToast } from '../../context/ToastContext';
@@ -22,24 +22,51 @@ export function AdminFinanceReports({
   auditLogs,
 }: AdminFinanceReportsProps) {
   const { toast } = useToast();
+  const [selectedProgramId, setSelectedProgramId] = useState<string>('all');
+
+  const programNameById = useMemo(
+    () => new Map(programs.map((p) => [p.id, p.name])),
+    [programs],
+  );
 
   const registrationById = useMemo(
     () => new Map(registrations.map((r) => [r.id, r])),
     [registrations],
   );
 
-  const activeRegs = useMemo(
-    () => registrations.filter((r) => r.registrationStatus !== 'cancelled'),
-    [registrations],
+  const scopedRegistrations = useMemo(
+    () =>
+      selectedProgramId === 'all'
+        ? registrations
+        : registrations.filter((r) => r.programId === selectedProgramId),
+    [registrations, selectedProgramId],
   );
 
-  const verifiedPayments = useMemo(
+  const scopedPayments = useMemo(
+    () =>
+      selectedProgramId === 'all'
+        ? payments
+        : payments.filter((p) => p.programId === selectedProgramId),
+    [payments, selectedProgramId],
+  );
+
+  const activeRegs = useMemo(
+    () => scopedRegistrations.filter((r) => r.registrationStatus !== 'cancelled'),
+    [scopedRegistrations],
+  );
+
+  const allVerifiedPayments = useMemo(
     () => payments.filter((p) => p.verificationStatus === 'lunas'),
     [payments],
   );
+
+  const verifiedPayments = useMemo(
+    () => scopedPayments.filter((p) => p.verificationStatus === 'lunas'),
+    [scopedPayments],
+  );
   const pendingPayments = useMemo(
-    () => payments.filter((p) => p.verificationStatus === 'menunggu_verifikasi'),
-    [payments],
+    () => scopedPayments.filter((p) => p.verificationStatus === 'menunggu_verifikasi'),
+    [scopedPayments],
   );
 
   const totalRegistrationValue = activeRegs.reduce((sum, r) => sum + Number(r.amount || 0), 0);
@@ -49,6 +76,9 @@ export function AdminFinanceReports({
 
   const paketHematCount = activeRegs.filter((r) => r.packageCode === 'paket_hemat').length;
   const paketPremiumCount = activeRegs.filter((r) => r.packageCode === 'paket_premium').length;
+  const customPackageCount = activeRegs.filter(
+    (r) => r.packageCode && r.packageCode !== 'paket_hemat' && r.packageCode !== 'paket_premium',
+  ).length;
   const legacyCount = activeRegs.filter((r) => !r.packageCode).length;
   const lodgingNeededCount = activeRegs.filter((r) => r.includesLodging === true).length;
 
@@ -63,6 +93,14 @@ export function AdminFinanceReports({
     .filter((p) => {
       const reg = registrationById.get(p.registrationId);
       return (reg?.packageCode || p.packageCode) === 'paket_premium';
+    })
+    .reduce((sum, p) => sum + Number(p.transferAmount || 0), 0);
+
+  const customVerifiedTotal = verifiedPayments
+    .filter((p) => {
+      const reg = registrationById.get(p.registrationId);
+      const code = reg?.packageCode || p.packageCode;
+      return Boolean(code) && code !== 'paket_hemat' && code !== 'paket_premium';
     })
     .reduce((sum, p) => sum + Number(p.transferAmount || 0), 0);
 
@@ -82,6 +120,7 @@ export function AdminFinanceReports({
       return {
         No: idx + 1,
         'No. Registrasi': p.registrationNumber,
+        'Program / Event': programNameById.get(p.programId) || reg?.programName || p.programId,
         'Nama Peserta': reg?.fullName || p.senderName,
         Paket: pkg.label,
         'Fasilitas Penginapan': pkg.lodgingDetailLabel,
@@ -110,14 +149,29 @@ export function AdminFinanceReports({
               Rekapitulasi pendapatan aktual dari transaksi yang telah disetujui Lunas oleh admin
             </p>
           </div>
-          <button
-            type="button"
-            onClick={handleExportFinanceExcel}
-            className="no-print inline-flex h-10 items-center gap-2 rounded-lg bg-slate-900 px-4 text-xs font-semibold text-white hover:bg-slate-800"
-          >
-            <Download className="h-4 w-4" />
-            <span>Ekspor Laporan Keuangan (.xlsx)</span>
-          </button>
+          <div className="no-print flex flex-wrap items-center gap-2.5">
+            <select
+              value={selectedProgramId}
+              onChange={(e) => setSelectedProgramId(e.target.value)}
+              aria-label="Filter keuangan per event"
+              className="h-10 rounded-lg border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700 focus:border-slate-900 focus:outline-none"
+            >
+              <option value="all">Semua Event Pelatihan</option>
+              {programs.map((prog) => (
+                <option key={prog.id} value={prog.id}>
+                  {prog.name}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              onClick={handleExportFinanceExcel}
+              className="inline-flex h-10 items-center gap-2 rounded-lg bg-slate-900 px-4 text-xs font-semibold text-white hover:bg-slate-800 whitespace-nowrap"
+            >
+              <Download className="h-4 w-4" />
+              <span>Ekspor Laporan Keuangan (.xlsx)</span>
+            </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -154,7 +208,11 @@ export function AdminFinanceReports({
         </div>
 
         {/* Package & Lodging Breakdown */}
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <div
+          className={`grid grid-cols-1 gap-4 ${
+            customPackageCount > 0 ? 'sm:grid-cols-2 lg:grid-cols-4' : 'sm:grid-cols-3'
+          }`}
+        >
           <div className="rounded-xl border border-slate-200 bg-white p-5">
             <p className="text-xs font-medium text-slate-500">Paket Hemat (Rp1.950.000)</p>
             <p className="mt-1.5 font-mono text-xl font-bold text-cyan-700 tabular-nums">
@@ -173,6 +231,17 @@ export function AdminFinanceReports({
               Lunas terverifikasi: <strong className="font-mono text-slate-900">{formatRupiah(premiumVerifiedTotal)}</strong>
             </p>
           </div>
+          {customPackageCount > 0 && (
+            <div className="rounded-xl border border-indigo-200/80 bg-indigo-50/40 p-5">
+              <p className="text-xs font-medium text-indigo-800">Paket Event Lainnya / Custom</p>
+              <p className="mt-1.5 font-mono text-xl font-bold text-indigo-800 tabular-nums">
+                {customPackageCount} peserta
+              </p>
+              <p className="mt-1 text-xs text-indigo-900/75">
+                Lunas terverifikasi: <strong className="font-mono text-slate-900">{formatRupiah(customVerifiedTotal)}</strong>
+              </p>
+            </div>
+          )}
           <div className="rounded-xl border border-slate-200 bg-white p-5">
             <p className="flex items-center gap-1.5 text-xs font-medium text-slate-500">
               <BedDouble className="h-3.5 w-3.5 text-indigo-600" />
@@ -184,7 +253,7 @@ export function AdminFinanceReports({
             <p className="mt-1 text-xs text-slate-500">
               {legacyCount > 0
                 ? `${legacyCount} data lama tanpa atribut paket`
-                : 'Sesuai jumlah pendaftar Paket Premium aktif'}
+                : 'Peserta dengan paket termasuk penginapan'}
             </p>
           </div>
         </div>
@@ -201,6 +270,7 @@ export function AdminFinanceReports({
               <thead className="border-b border-slate-200 bg-slate-50 font-semibold text-slate-600">
                 <tr>
                   <th className="px-6 py-3">No. Registrasi</th>
+                  <th className="px-4 py-3">Program / Event</th>
                   <th className="px-4 py-3">Pengirim</th>
                   <th className="px-4 py-3">Paket</th>
                   <th className="px-4 py-3">Bank</th>
@@ -212,7 +282,7 @@ export function AdminFinanceReports({
               <tbody className="divide-y divide-slate-200">
                 {verifiedPayments.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="px-6 py-12 text-center text-sm text-slate-500">
+                    <td colSpan={8} className="px-6 py-12 text-center text-sm text-slate-500">
                       Belum ada transaksi yang diverifikasi Lunas.
                     </td>
                   </tr>
@@ -230,6 +300,9 @@ export function AdminFinanceReports({
                         <td className="px-6 py-3.5 font-mono font-semibold text-slate-900">
                           {p.registrationNumber}
                         </td>
+                        <td className="px-4 py-3.5 max-w-[200px] truncate text-slate-700">
+                          {programNameById.get(p.programId) || reg?.programName || p.programId}
+                        </td>
                         <td className="px-4 py-3.5 font-medium text-slate-900">{p.senderName}</td>
                         <td className="px-4 py-3.5">
                           <span
@@ -238,7 +311,7 @@ export function AdminFinanceReports({
                                 ? 'text-amber-700'
                                 : pkg.code === 'paket_hemat'
                                   ? 'text-cyan-700'
-                                  : 'text-slate-500'
+                                  : 'text-slate-600'
                             }`}
                           >
                             {pkg.label}
@@ -318,7 +391,7 @@ export function AdminFinanceReports({
                   const progHemat = progRegs.filter((r) => r.packageCode === 'paket_hemat').length;
                   const progPremium = progRegs.filter((r) => r.packageCode === 'paket_premium').length;
                   const progLodging = progRegs.filter((r) => r.includesLodging === true).length;
-                  const progRev = verifiedPayments
+                  const progRev = allVerifiedPayments
                     .filter((p) => p.programId === prog.id)
                     .reduce((s, p) => s + Number(p.transferAmount || 0), 0);
                   return (

@@ -69,14 +69,104 @@ export const TRAINING_PACKAGE_LIST: TrainingPackageOption[] = [
   TRAINING_PACKAGES.paket_premium,
 ];
 
+export const PROGRAM_CATEGORIES: string[] = [
+  'Pendidikan & Pesantren',
+  'Guru & Tenaga Pendidik',
+  'Bisnis & UMKM',
+  'Pemerintahan & Pelayanan Publik',
+  'Konten & Kreatif AI',
+  'Umum & Profesional',
+];
+
+export const PROGRAM_EVENT_TYPES: string[] = [
+  'Bootcamp Intensif',
+  'Workshop Praktik',
+  'Kelas Online Live',
+  'Seminar & Webinar',
+  'In-House Training',
+];
+
 export function isValidTrainingPackageCode(value: unknown): value is TrainingPackageCode {
-  return value === 'paket_hemat' || value === 'paket_premium';
+  return typeof value === 'string' && /^[a-z0-9_-]{2,40}$/.test(value.trim());
 }
 
-export function getTrainingPackageByCode(code?: string | null): TrainingPackageOption | null {
+export function getTrainingPackageByCode(
+  code?: string | null,
+  program?: Program | null,
+): TrainingPackageOption | null {
+  if (!code) return null;
+  if (program) {
+    const programPackages = getProgramPackages(program);
+    const found = programPackages.find((pkg) => pkg.code === code);
+    if (found) return found;
+  }
   if (code === 'paket_hemat') return TRAINING_PACKAGES.paket_hemat;
   if (code === 'paket_premium') return TRAINING_PACKAGES.paket_premium;
   return null;
+}
+
+export function getProgramPackages(program?: Program | null): TrainingPackageOption[] {
+  if (!program) return TRAINING_PACKAGE_LIST;
+  if (Array.isArray(program.packages) && program.packages.length > 0) {
+    return program.packages;
+  }
+  // Flagship Jambi bootcamp preserves canonical Paket Hemat & Paket Premium
+  if (program.id === DEFAULT_PROGRAM.id) {
+    return TRAINING_PACKAGE_LIST;
+  }
+  // Single-price multi-event program synthesizes a clean Reguler package from program.price & facilities
+  const safePrice = Math.max(0, Number(program.price) || 0);
+  const isOnline = program.format === 'online';
+  return [
+    {
+      code: 'reguler',
+      name: safePrice === 0 ? 'Tiket Gratis' : 'Paket Reguler',
+      price: safePrice,
+      includesLodging: false,
+      lodgingShortLabel: isOnline ? 'Pelatihan Online Interaktif' : 'Akses Penuh Pelatihan',
+      lodgingDetailLabel: isOnline
+        ? 'Akses penuh sesi pelatihan online, materi praktik, dan komunitas SAKITA'
+        : `Akses penuh pelatihan di ${program.location} (tanpa penginapan hotel)`,
+      highlightLabel: safePrice === 0 ? 'Gratis / Tanpa Biaya' : program.durationLabel || 'Akses Penuh',
+      ctaLabel: safePrice === 0 ? 'Daftar Gratis Sekarang' : 'Daftar Program Ini',
+      accent: 'cyan',
+      confirmedFacilities:
+        program.facilities && program.facilities.length > 0
+          ? program.facilities
+          : [
+              'Sesi praktik intensif bersama mentor SAKITA',
+              'Modul dan panduan praktik terstruktur',
+              'Akses Komunitas Sekolah AI Kita (setelah verifikasi)',
+            ],
+    },
+  ];
+}
+
+export function getProgramStartingPrice(program?: Program | null): number {
+  const pkgs = getProgramPackages(program);
+  if (pkgs.length === 0) return Math.max(0, Number(program?.price) || 0);
+  return Math.min(...pkgs.map((p) => Math.max(0, Number(p.price) || 0)));
+}
+
+export function getProgramFormatLabel(format?: Program['format']): string {
+  if (format === 'online') return 'Online Live';
+  if (format === 'hybrid') return 'Hybrid (Offline & Online)';
+  return 'Tatap Muka (Offline)';
+}
+
+export function getProgramStatusLabel(status: Program['status']): string {
+  switch (status) {
+    case 'open':
+      return 'Pendaftaran Dibuka';
+    case 'upcoming':
+      return 'Segera Dibuka';
+    case 'closed':
+      return 'Pendaftaran Ditutup';
+    case 'archived':
+      return 'Diarsipkan';
+    default:
+      return 'Pendaftaran Dibuka';
+  }
 }
 
 export function getParticipantPackageInfo(record: {
@@ -84,13 +174,18 @@ export function getParticipantPackageInfo(record: {
   packageName?: string;
   includesLodging?: boolean;
 }): {
-  code: TrainingPackageCode | 'legacy';
+  code: string;
   label: string;
   lodgingShortLabel: string;
   lodgingDetailLabel: string;
   isLegacy: boolean;
 } {
-  const matched = getTrainingPackageByCode(record.packageCode);
+  const matched =
+    record.packageCode === 'paket_hemat'
+      ? TRAINING_PACKAGES.paket_hemat
+      : record.packageCode === 'paket_premium'
+        ? TRAINING_PACKAGES.paket_premium
+        : null;
   if (matched) {
     return {
       code: matched.code,
@@ -101,6 +196,23 @@ export function getParticipantPackageInfo(record: {
     };
   }
   const hasExplicitLodging = typeof record.includesLodging === 'boolean';
+  if (record.packageCode && record.packageName?.trim()) {
+    return {
+      code: record.packageCode,
+      label: record.packageName.trim(),
+      lodgingShortLabel: hasExplicitLodging
+        ? record.includesLodging
+          ? 'Dengan penginapan'
+          : 'Tanpa penginapan'
+        : 'Sesuai ketentuan program',
+      lodgingDetailLabel: hasExplicitLodging
+        ? record.includesLodging
+          ? 'Termasuk fasilitas penginapan sesuai program terdaftar'
+          : 'Tanpa fasilitas penginapan hotel'
+        : 'Mengikuti fasilitas program pelatihan terdaftar',
+      isLegacy: false,
+    };
+  }
   return {
     code: 'legacy',
     label: record.packageName?.trim() || 'Data Lama (Belum Tercatat)',
@@ -310,6 +422,11 @@ export const DEFAULT_PROGRAM: Program = {
   targetRevenue: 81000000,
   status: 'open',
   isFeatured: true,
+  category: 'Pendidikan & Pesantren',
+  format: 'offline',
+  eventType: 'Bootcamp Intensif',
+  mentorIds: ['ahmad-mahbubi-an', 'bunda-yasir'],
+  packages: TRAINING_PACKAGE_LIST,
   facilities: INITIAL_FACILITIES,
   curriculum: INITIAL_PROJECTS,
 };
@@ -436,12 +553,12 @@ export const DEFAULT_PRIMARY_TRAINER: TrainerProfile = {
   isPrimary: true,
   isPublished: true,
   displayOrder: 1,
-  eyebrow: 'MEET YOUR TRAINER',
-  sectionSubtitle: 'Kenali Pemateri Utama Anda',
-  roleBadge: 'MAIN TRAINER',
+  eyebrow: 'KENALI MENTOR SAKITA',
+  sectionSubtitle: 'Belajar Langsung Bersama Praktisi AI',
+  roleBadge: 'FOUNDER & LEAD MENTOR',
   fullName: 'AHMAD MAHBUBI AN, S.H., M.Pd.',
-  titlePrimary: 'AI Practitioner & Education Innovator',
-  titleSecondary: 'Founder Sekolah AI Kita (SAKITA)',
+  titlePrimary: 'Founder & Lead Mentor',
+  titleSecondary: 'Ustadz, Pendidik & Praktisi AI',
   pillarsLabel: 'Education • Technology • Innovation',
   photoUrl: OFFICIAL_PRIMARY_TRAINER_PHOTO,
   headline: 'Dari Dunia Pendidikan Menuju Inovasi Digital.',
@@ -546,6 +663,115 @@ export const DEFAULT_PRIMARY_TRAINER: TrainerProfile = {
   sectionVisibility: DEFAULT_TRAINER_SECTION_VISIBILITY,
   sectionOrder: DEFAULT_TRAINER_SECTION_ORDER,
 };
+
+export const DEFAULT_SECOND_TRAINER: TrainerProfile = {
+  id: 'bunda-yasir',
+  isPrimary: false,
+  isPublished: true,
+  displayOrder: 2,
+  eyebrow: 'KENALI MENTOR SAKITA',
+  sectionSubtitle: 'Belajar Langsung Bersama Praktisi AI',
+  roleBadge: 'AI MENTOR & PRACTITIONER',
+  fullName: 'BUNDA YASIR, S.Kom.',
+  titlePrimary: 'AI Mentor & Practitioner',
+  titleSecondary: 'Praktisi AI & Lulusan Sistem Informasi',
+  pillarsLabel: 'Artificial Intelligence • Sistem Informasi • Solusi Digital',
+  photoUrl: '',
+  headline: 'Pemanfaatan Teknologi AI untuk Pengembangan Aplikasi dan Solusi Digital.',
+  subheadline: 'Praktisi AI berlatar belakang Sistem Informasi.',
+  bio: 'Berlatar belakang pendidikan Sistem Informasi dan merupakan praktisi AI yang berfokus pada pemanfaatan teknologi AI dalam pengembangan aplikasi dan solusi digital.',
+  expertiseTitle: 'Areas of Expertise',
+  expertiseSubtitle: 'Bidang Fokus',
+  expertise: [],
+  backgroundTitle: 'Professional Background',
+  backgroundSubtitle: 'Latar Belakang',
+  background: [],
+  toolsTitle: 'Powered by Modern AI Technologies',
+  toolsDisclaimer: '',
+  tools: [],
+  portfolioTitle: 'Portofolio Karya',
+  portfolioSubtitle: 'Karya Nyata',
+  portfolio: [],
+  whyLearnTitle: 'Belajar Langsung Bersama Praktisi AI',
+  whyLearnPoints: [],
+  whyLearnNarrative: '',
+  personalStatement: '',
+  personalStatementAuthor: 'Bunda Yasir, S.Kom.',
+  sloganLines: [],
+  sloganEnglish: '',
+  ctaHeadline: 'Belajar Langsung Bersama Mentor SAKITA',
+  ctaSubheadline:
+    'Ikuti pelatihan praktik intensif membangun aplikasi dan solusi digital berbasis AI bersama para praktisi SAKITA.',
+  ctaButtonLabel: 'DAFTAR PELATIHAN SAKITA',
+  sectionVisibility: {
+    expertise: false,
+    background: false,
+    tools: false,
+    portfolio: false,
+    whyLearn: false,
+    statement: false,
+    slogan: false,
+    cta: true,
+  },
+  sectionOrder: DEFAULT_TRAINER_SECTION_ORDER,
+};
+
+export const BLANK_TRAINER_BASE: TrainerProfile = {
+  id: 'mentor-baru',
+  isPrimary: false,
+  isPublished: false,
+  displayOrder: 99,
+  eyebrow: 'KENALI MENTOR SAKITA',
+  sectionSubtitle: 'Belajar Langsung Bersama Praktisi AI',
+  roleBadge: 'MENTOR SAKITA',
+  fullName: '',
+  titlePrimary: '',
+  titleSecondary: '',
+  pillarsLabel: '',
+  photoUrl: '',
+  headline: '',
+  subheadline: '',
+  bio: '',
+  expertiseTitle: 'Areas of Expertise',
+  expertiseSubtitle: 'Kompetensi dan Bidang Keahlian',
+  expertise: [],
+  backgroundTitle: 'Professional Background',
+  backgroundSubtitle: 'Riwayat Aktivitas & Peran Profesional',
+  background: [],
+  toolsTitle: 'Powered by Modern AI Technologies',
+  toolsDisclaimer: '',
+  tools: [],
+  portfolioTitle: 'Portofolio Karya',
+  portfolioSubtitle: 'Karya Nyata',
+  portfolio: [],
+  whyLearnTitle: 'Belajar Langsung Bersama Mentor SAKITA',
+  whyLearnPoints: [],
+  whyLearnNarrative: '',
+  personalStatement: '',
+  personalStatementAuthor: '',
+  sloganLines: [],
+  sloganEnglish: '',
+  ctaHeadline: 'Belajar Langsung Bersama Mentor SAKITA',
+  ctaSubheadline:
+    'Ikuti pelatihan praktik intensif membangun aplikasi dan solusi digital berbasis AI bersama para praktisi SAKITA.',
+  ctaButtonLabel: 'DAFTAR PELATIHAN SAKITA',
+  sectionVisibility: {
+    expertise: true,
+    background: true,
+    tools: true,
+    portfolio: true,
+    whyLearn: true,
+    statement: true,
+    slogan: true,
+    cta: true,
+  },
+  sectionOrder: DEFAULT_TRAINER_SECTION_ORDER,
+};
+
+export const DEFAULT_TRAINERS: TrainerProfile[] = [
+  DEFAULT_PRIMARY_TRAINER,
+  DEFAULT_SECOND_TRAINER,
+];
 
 export const DEMO_APP_STATUS_META: Record<
   DemoAppStatus,

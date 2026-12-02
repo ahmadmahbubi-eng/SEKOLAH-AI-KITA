@@ -124,13 +124,16 @@ function writeJsonFile(filePath: string, data: unknown): void {
 const DEFAULT_COMMUNITY_INVITE_URL = 'https://chat.whatsapp.com/JSmbDkfooS1EadYZ6ngfXx';
 const DEFAULT_ADMIN_WHATSAPP = '6285121634560';
 
+const FLAGSHIP_PROGRAM_ID = 'sakita-2026-batch-1';
+
 type ServerTrainingPackageCode = 'paket_hemat' | 'paket_premium';
 
 interface ServerTrainingPackage {
-  packageCode: ServerTrainingPackageCode;
-  packageName: 'Paket Hemat' | 'Paket Premium';
-  packagePrice: 1950000 | 2700000;
-  includesLodging: boolean;
+  packageCode: string;
+  packageName: string;
+  packagePrice?: number;
+  includesLodging?: boolean;
+  isCanonicalFlagship: boolean;
 }
 
 const SERVER_TRAINING_PACKAGES: Record<ServerTrainingPackageCode, ServerTrainingPackage> = {
@@ -139,18 +142,37 @@ const SERVER_TRAINING_PACKAGES: Record<ServerTrainingPackageCode, ServerTraining
     packageName: 'Paket Hemat',
     packagePrice: 1950000,
     includesLodging: false,
+    isCanonicalFlagship: true,
   },
   paket_premium: {
     packageCode: 'paket_premium',
     packageName: 'Paket Premium',
     packagePrice: 2700000,
     includesLodging: true,
+    isCanonicalFlagship: true,
   },
 };
 
-function resolveServerTrainingPackage(code: unknown): ServerTrainingPackage | null {
+function resolveServerTrainingPackage(
+  code: unknown,
+  programId: unknown,
+): ServerTrainingPackage | null {
+  const cleanProgramId = typeof programId === 'string' ? programId.trim() : '';
+  const isFlagship = !cleanProgramId || cleanProgramId === FLAGSHIP_PROGRAM_ID;
+
   if (code === 'paket_hemat') return SERVER_TRAINING_PACKAGES.paket_hemat;
   if (code === 'paket_premium') return SERVER_TRAINING_PACKAGES.paket_premium;
+
+  if (!isFlagship && typeof code === 'string') {
+    const cleanCode = code.trim();
+    if (/^[a-z0-9_-]{2,40}$/.test(cleanCode)) {
+      return {
+        packageCode: cleanCode,
+        packageName: '',
+        isCanonicalFlagship: false,
+      };
+    }
+  }
   return null;
 }
 
@@ -581,7 +603,7 @@ async function startServer() {
 
   // 2. Server-side Registration Initialization (rate-limited, validates package & derives canonical price)
   app.post('/api/registration/init', rateLimit('reg_init', 20, 15 * 60 * 1000), (req, res) => {
-    const { fullName, whatsapp, email, packageCode } = req.body as Record<string, unknown>;
+    const { fullName, whatsapp, email, packageCode, programId } = req.body as Record<string, unknown>;
     if (typeof fullName !== 'string' || fullName.trim().length < 2 || fullName.trim().length > 140) {
       res.status(400).json({ error: 'Nama lengkap wajib diisi (2–140 karakter).' });
       return;
@@ -601,10 +623,10 @@ async function startServer() {
     }
 
     // Strict server-side package validation — never trust any price submitted by the client
-    const resolvedPackage = resolveServerTrainingPackage(packageCode);
+    const resolvedPackage = resolveServerTrainingPackage(packageCode, programId);
     if (!resolvedPackage) {
       res.status(400).json({
-        error: 'Pilihan paket pelatihan tidak valid. Silakan pilih Paket Hemat atau Paket Premium.',
+        error: 'Pilihan paket pelatihan tidak valid. Silakan pilih paket yang tersedia.',
       });
       return;
     }
@@ -617,9 +639,13 @@ async function startServer() {
       accessToken,
       normalizedWhatsapp: normalizedWa,
       packageCode: resolvedPackage.packageCode,
-      packageName: resolvedPackage.packageName,
-      packagePrice: resolvedPackage.packagePrice,
-      includesLodging: resolvedPackage.includesLodging,
+      ...(resolvedPackage.isCanonicalFlagship
+        ? {
+            packageName: resolvedPackage.packageName,
+            packagePrice: resolvedPackage.packagePrice,
+            includesLodging: resolvedPackage.includesLodging,
+          }
+        : {}),
       issuedAt: new Date().toISOString(),
     });
   });

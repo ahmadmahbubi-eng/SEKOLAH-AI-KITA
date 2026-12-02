@@ -81,9 +81,9 @@ const SIDEBAR_ITEMS: Array<{
   { id: 'verifikasi', label: 'Verifikasi Pembayaran', icon: CheckSquare },
   { id: 'keuangan', label: 'Keuangan', icon: Wallet },
   { id: 'komunitas', label: 'Komunitas', icon: MessageSquareHeart },
-  { id: 'program', label: 'Program Pelatihan', icon: BookOpen },
+  { id: 'program', label: 'Program & Event', icon: BookOpen },
   { id: 'galeri_aplikasi', label: 'Galeri Aplikasi', icon: LayoutGrid },
-  { id: 'pemateri', label: 'Manajemen Pemateri', icon: Award },
+  { id: 'pemateri', label: 'Manajemen Mentor', icon: Award },
   { id: 'website', label: 'Kelola Website', icon: Globe },
   { id: 'notifikasi', label: 'Notifikasi', icon: Bell },
   { id: 'laporan', label: 'Laporan', icon: FileBarChart2 },
@@ -461,7 +461,9 @@ export function AdminDashboardPage({ navigate }: AdminDashboardPageProps) {
             {section === 'program' && (
               <AdminPrograms
                 programs={programs}
-                onPreviewProgram={(slug) => navigate(`/program/${encodeURIComponent(slug)}`)}
+                trainers={trainers}
+                registrations={registrations}
+                onPreviewProgram={(slug) => navigate(`/event/${encodeURIComponent(slug)}`)}
               />
             )}
 

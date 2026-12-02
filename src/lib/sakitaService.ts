@@ -15,16 +15,21 @@ import {
 import { auth, db, handleFirestoreError, OperationType } from './firebase';
 import {
   ADDITIONAL_ADMIN_FAQ_QUESTIONS,
+  BLANK_TRAINER_BASE,
   DEFAULT_BANK_SETTINGS,
   DEFAULT_COMMUNITY_SETTINGS,
   DEFAULT_DEMO_APPS,
   DEFAULT_NOTIFICATION_SETTINGS,
   DEFAULT_PRIMARY_TRAINER,
   DEFAULT_PROGRAM,
+  DEFAULT_SECOND_TRAINER,
   DEFAULT_TRAINER_SECTION_ORDER,
   DEFAULT_TRAINER_SECTION_VISIBILITY,
+  DEFAULT_TRAINERS,
   DEFAULT_WEBSITE_SETTINGS,
+  getProgramPackages,
   getTrainingPackageByCode,
+  isValidTrainingPackageCode,
   OFFICIAL_HOTEL_GALLERY,
   OFFICIAL_PRIMARY_TRAINER_PHOTO,
 } from './defaults';
@@ -356,7 +361,10 @@ function normalizeLegacyProgramDates(prog: Program): Program {
 export async function fetchPublicPrograms(): Promise<Program[]> {
   const path = 'programs';
   try {
-    const q = query(collection(db, path), where('status', 'in', ['open', 'closed', 'archived']));
+    const q = query(
+      collection(db, path),
+      where('status', 'in', ['open', 'upcoming', 'closed', 'archived']),
+    );
     const snap = await getDocs(q);
     return snap.docs.map((d) => normalizeLegacyProgramDates({ ...(d.data() as Program), id: d.id }));
   } catch (error) {
@@ -387,7 +395,14 @@ export function normalizeTrainerProfile(rawInput: unknown, id: string): TrainerP
     ...(layoutMap as Partial<TrainerProfile>),
   };
 
-  const base = DEFAULT_PRIMARY_TRAINER;
+  // Pick strict per-ID base so new mentors & Bunda Yasir NEVER inherit Ahmad Mahbubi's biography or credentials
+  const base: TrainerProfile =
+    id === DEFAULT_PRIMARY_TRAINER.id
+      ? DEFAULT_PRIMARY_TRAINER
+      : id === DEFAULT_SECOND_TRAINER.id
+        ? DEFAULT_SECOND_TRAINER
+        : BLANK_TRAINER_BASE;
+
   const validKeys = new Set<TrainerSectionKey>(DEFAULT_TRAINER_SECTION_ORDER);
   const rawOrder = Array.isArray(mergedRaw.sectionOrder)
     ? mergedRaw.sectionOrder
@@ -402,9 +417,29 @@ export function normalizeTrainerProfile(rawInput: unknown, id: string): TrainerP
   const resolvedPhotoUrl =
     rawPhotoUrl || (id === DEFAULT_PRIMARY_TRAINER.id ? OFFICIAL_PRIMARY_TRAINER_PHOTO : '');
 
+  // Gently upgrade untouched V1 primary mentor role/heading strings to V2 defaults without overwriting custom edits
+  const upgradedMerged: Partial<TrainerProfile> = { ...mergedRaw };
+  if (id === DEFAULT_PRIMARY_TRAINER.id) {
+    if ((upgradedMerged.eyebrow || '').trim() === 'MEET YOUR TRAINER') {
+      upgradedMerged.eyebrow = DEFAULT_PRIMARY_TRAINER.eyebrow;
+    }
+    if ((upgradedMerged.sectionSubtitle || '').trim() === 'Kenali Pemateri Utama Anda') {
+      upgradedMerged.sectionSubtitle = DEFAULT_PRIMARY_TRAINER.sectionSubtitle;
+    }
+    if ((upgradedMerged.roleBadge || '').trim() === 'LEAD TRAINER') {
+      upgradedMerged.roleBadge = DEFAULT_PRIMARY_TRAINER.roleBadge;
+    }
+    if ((upgradedMerged.titlePrimary || '').trim() === 'AI Practitioner & Education Innovator') {
+      upgradedMerged.titlePrimary = DEFAULT_PRIMARY_TRAINER.titlePrimary;
+    }
+    if ((upgradedMerged.titleSecondary || '').trim() === 'Founder Sekolah AI Kita (SAKITA)') {
+      upgradedMerged.titleSecondary = DEFAULT_PRIMARY_TRAINER.titleSecondary;
+    }
+  }
+
   return {
     ...base,
-    ...mergedRaw,
+    ...upgradedMerged,
     id,
     photoUrl: resolvedPhotoUrl,
     isPrimary:
@@ -412,11 +447,14 @@ export function normalizeTrainerProfile(rawInput: unknown, id: string): TrainerP
         ? mergedRaw.isPrimary
         : id === DEFAULT_PRIMARY_TRAINER.id,
     isPublished: typeof mergedRaw.isPublished === 'boolean' ? mergedRaw.isPublished : true,
-    displayOrder: typeof mergedRaw.displayOrder === 'number' ? mergedRaw.displayOrder : 1,
+    displayOrder:
+      typeof mergedRaw.displayOrder === 'number'
+        ? mergedRaw.displayOrder
+        : base.displayOrder || 1,
     expertise: Array.isArray(mergedRaw.expertise) ? mergedRaw.expertise : base.expertise,
     background: Array.isArray(mergedRaw.background) ? mergedRaw.background : base.background,
     tools: Array.isArray(mergedRaw.tools) ? mergedRaw.tools : base.tools,
-    portfolio: Array.isArray(mergedRaw.portfolio) ? mergedRaw.portfolio : [],
+    portfolio: Array.isArray(mergedRaw.portfolio) ? mergedRaw.portfolio : base.portfolio,
     whyLearnPoints: Array.isArray(mergedRaw.whyLearnPoints)
       ? mergedRaw.whyLearnPoints
       : base.whyLearnPoints,
@@ -434,12 +472,37 @@ export async function fetchPublicTrainers(): Promise<TrainerProfile[]> {
   try {
     const q = query(collection(db, path), where('isPublished', '==', true));
     const snap = await getDocs(q);
-    return snap.docs
-      .map((d) => normalizeTrainerProfile(d.data() as Partial<TrainerProfile>, d.id))
-      .sort((a, b) => {
-        if (a.isPrimary !== b.isPrimary) return a.isPrimary ? -1 : 1;
-        return (a.displayOrder || 0) - (b.displayOrder || 0);
-      });
+    const items = snap.docs.map((d) =>
+      normalizeTrainerProfile(d.data() as Partial<TrainerProfile>, d.id),
+    );
+
+    const seenIds = new Set(items.map((item) => item.id));
+    const missingOfficials = DEFAULT_TRAINERS.filter((official) => !seenIds.has(official.id));
+
+    if (missingOfficials.length > 0) {
+      const checks = await Promise.all(
+        missingOfficials.map(async (official) => {
+          try {
+            const docSnap = await getDoc(doc(db, path, official.id));
+            // Only inject if the document truly does not exist yet in Firestore
+            return docSnap.exists() ? null : official;
+          } catch {
+            // Permission denied means document exists with isPublished == false (intentionally hidden by admin)
+            return null;
+          }
+        }),
+      );
+      for (const candidate of checks) {
+        if (candidate) {
+          items.push(candidate);
+        }
+      }
+    }
+
+    return items.sort((a, b) => {
+      if (a.isPrimary !== b.isPrimary) return a.isPrimary ? -1 : 1;
+      return (a.displayOrder || 0) - (b.displayOrder || 0);
+    });
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
   }
@@ -703,9 +766,9 @@ export async function createRegistrationTransaction(
   const trimmedName = input.fullName.trim();
   const trimmedEmail = input.email.trim().toLowerCase();
   const localNormalizedWa = normalizeWhatsappID(input.whatsapp.trim());
-  const localPackage = getTrainingPackageByCode(input.packageCode);
-  if (!localPackage) {
-    throw new Error('Silakan pilih paket pelatihan yang valid (Paket Hemat atau Paket Premium).');
+  const requestedPackageCode = (input.packageCode || '').trim();
+  if (!isValidTrainingPackageCode(requestedPackageCode)) {
+    throw new Error('Silakan pilih paket pelatihan yang valid.');
   }
   if (trimmedName.length < 2) {
     throw new Error('Nama lengkap wajib diisi minimal 2 karakter.');
@@ -721,7 +784,7 @@ export async function createRegistrationTransaction(
   let registrationId = `reg_${randomHex(12)}`;
   let accessToken = randomHex(24);
   let normalizedWhatsapp = localNormalizedWa;
-  let canonicalPackage = localPackage;
+  let validatedPackageCode = requestedPackageCode;
 
   try {
     const initResp = await fetch('/api/registration/init', {
@@ -731,7 +794,8 @@ export async function createRegistrationTransaction(
         fullName: trimmedName,
         whatsapp: input.whatsapp.trim(),
         email: trimmedEmail,
-        packageCode: localPackage.code,
+        packageCode: requestedPackageCode,
+        programId: input.programId,
       }),
     });
     if (isJsonResponse(initResp)) {
@@ -750,9 +814,8 @@ export async function createRegistrationTransaction(
         accessToken = initData.accessToken;
         normalizedWhatsapp = initData.normalizedWhatsapp;
       }
-      const serverPkg = getTrainingPackageByCode(initData.packageCode);
-      if (serverPkg) {
-        canonicalPackage = serverPkg;
+      if (initData.packageCode && isValidTrainingPackageCode(initData.packageCode)) {
+        validatedPackageCode = initData.packageCode;
       }
     }
   } catch (err) {
@@ -780,7 +843,15 @@ export async function createRegistrationTransaction(
       }
       const prog = normalizeLegacyProgramDates({ ...(progSnap.data() as Program), id: progSnap.id });
       if (prog.status !== 'open') {
-        throw new Error('Pendaftaran untuk program ini saat ini ditutup.');
+        throw new Error('Pendaftaran untuk program ini saat ini belum dibuka atau sudah ditutup.');
+      }
+
+      const programPackages = getProgramPackages(prog);
+      const canonicalPackage =
+        programPackages.find((pkg) => pkg.code === validatedPackageCode) ||
+        getTrainingPackageByCode(validatedPackageCode, prog);
+      if (!canonicalPackage) {
+        throw new Error('Pilihan paket pelatihan tidak ditemukan pada program ini.');
       }
 
       const remaining = Math.max(0, prog.quota - prog.confirmedCount - prog.reservedCount);
@@ -1015,13 +1086,16 @@ export async function submitPaymentProofTransaction(input: SubmitPaymentProofInp
       const ttlHours = prog.reservationHours || 48;
       reservationExpiresAt = new Date(Date.now() + ttlHours * 3600 * 1000).toISOString();
 
-      const pkgFromTicket = getTrainingPackageByCode(ticket.packageCode ?? input.packageCode);
+      const pkgFromTicket = getTrainingPackageByCode(ticket.packageCode ?? input.packageCode, prog);
+      const resolvedCode = pkgFromTicket?.code || ticket.packageCode || input.packageCode;
       if (pkgFromTicket) {
         resolvedPackageName = ticket.packageName || pkgFromTicket.name;
         resolvedIncludesLodging =
           typeof ticket.includesLodging === 'boolean'
             ? ticket.includesLodging
             : pkgFromTicket.includesLodging;
+      } else if (ticket.packageName) {
+        resolvedPackageName = ticket.packageName;
       }
 
       const paymentDoc: Payment = {
@@ -1030,10 +1104,10 @@ export async function submitPaymentProofTransaction(input: SubmitPaymentProofInp
         registrationNumber: input.registrationNumber,
         accessToken: input.accessToken,
         programId: input.programId,
-        ...(pkgFromTicket
+        ...(resolvedCode && resolvedPackageName
           ? {
-              packageCode: pkgFromTicket.code,
-              packageName: resolvedPackageName || pkgFromTicket.name,
+              packageCode: resolvedCode,
+              packageName: resolvedPackageName,
             }
           : {}),
         senderName: input.senderName.trim().slice(0, 140),
@@ -1276,33 +1350,42 @@ export async function bootstrapAdminEnvironment(): Promise<void> {
     handleFirestoreError(error, OperationType.WRITE, `programs/${DEFAULT_PROGRAM.id}`);
   }
 
-  // Ensure default primary trainer profile exists in Firestore using compact 11-key schema
-  const trainerRef = doc(db, 'trainers', DEFAULT_PRIMARY_TRAINER.id);
-  try {
-    const trainerSnap = await getDoc(trainerRef);
-    if (!trainerSnap.exists()) {
-      const seedDoc = buildTrainerFirestorePayload(DEFAULT_PRIMARY_TRAINER);
-      await setDoc(trainerRef, {
-        ...seedDoc,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    } else {
-      const rawTrainer = trainerSnap.data() as Record<string, unknown>;
-      const hasLegacyFlatShape = !rawTrainer.profile || !rawTrainer.content || !rawTrainer.layout;
-      const missingPhoto = !String(rawTrainer.photoUrl || '').trim();
-      if (hasLegacyFlatShape || missingPhoto) {
-        const normalized = normalizeTrainerProfile(rawTrainer, DEFAULT_PRIMARY_TRAINER.id);
-        const migrated = buildTrainerFirestorePayload(normalized);
+  // Ensure default mentors (Ahmad Mahbubi AN & Bunda Yasir, S.Kom.) exist in Firestore
+  for (const officialMentor of DEFAULT_TRAINERS) {
+    const trainerRef = doc(db, 'trainers', officialMentor.id);
+    try {
+      const trainerSnap = await getDoc(trainerRef);
+      if (!trainerSnap.exists()) {
+        const seedDoc = buildTrainerFirestorePayload(officialMentor);
         await setDoc(trainerRef, {
-          ...migrated,
-          createdAt: rawTrainer.createdAt ?? serverTimestamp(),
+          ...seedDoc,
+          createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
+      } else if (officialMentor.id === DEFAULT_PRIMARY_TRAINER.id) {
+        const rawTrainer = trainerSnap.data() as Record<string, unknown>;
+        const profileMap =
+          rawTrainer.profile && typeof rawTrainer.profile === 'object'
+            ? (rawTrainer.profile as Record<string, unknown>)
+            : {};
+        const hasLegacyFlatShape = !rawTrainer.profile || !rawTrainer.content || !rawTrainer.layout;
+        const missingPhoto = !String(rawTrainer.photoUrl || '').trim();
+        const hasLegacyV1Roles =
+          String(profileMap.eyebrow || '') === 'MEET YOUR TRAINER' ||
+          String(profileMap.titlePrimary || '') === 'AI Practitioner & Education Innovator';
+        if (hasLegacyFlatShape || missingPhoto || hasLegacyV1Roles) {
+          const normalized = normalizeTrainerProfile(rawTrainer, DEFAULT_PRIMARY_TRAINER.id);
+          const migrated = buildTrainerFirestorePayload(normalized);
+          await setDoc(trainerRef, {
+            ...migrated,
+            createdAt: rawTrainer.createdAt ?? serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
       }
+    } catch (error) {
+      console.warn(`Non-fatal trainer bootstrap warning (${officialMentor.id}):`, error);
     }
-  } catch (error) {
-    console.warn('Non-fatal trainer bootstrap warning:', error);
   }
 
   // Ensure the 4 official published SAKITA demo apps exist & have live URLs/screenshots (zero duplicates)
@@ -1672,17 +1755,79 @@ export async function saveProgram(
       desc: item.desc.trim().slice(0, 400),
     }));
 
+  const cleanMentorIds = (program.mentorIds || [])
+    .map((id) => id.trim())
+    .filter((id) => /^[a-z0-9_-]{3,100}$/i.test(id))
+    .slice(0, 12);
+
+  const cleanPackages = (program.packages || [])
+    .filter((pkg) => pkg.name.trim().length >= 2)
+    .slice(0, 6)
+    .map((pkg, idx) => {
+      const rawCode = (pkg.code || pkg.name)
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9_-]+/g, '_')
+        .replace(/_+/g, '_')
+        .replace(/^_|_$/g, '')
+        .slice(0, 40);
+      const code = rawCode.length >= 2 ? rawCode : `paket_${idx + 1}`;
+      return {
+        code,
+        name: pkg.name.trim().slice(0, 80),
+        price: Math.max(0, Math.min(500000000, Math.round(Number(pkg.price) || 0))),
+        includesLodging: Boolean(pkg.includesLodging),
+        lodgingShortLabel: (pkg.lodgingShortLabel || '').trim().slice(0, 120),
+        lodgingDetailLabel: (pkg.lodgingDetailLabel || pkg.lodgingShortLabel || '').trim().slice(0, 400),
+        highlightLabel: (pkg.highlightLabel || '').trim().slice(0, 80),
+        ctaLabel: (pkg.ctaLabel || `Pilih ${pkg.name.trim()}`).trim().slice(0, 80),
+        accent: (pkg.accent === 'gold' ? 'gold' : 'cyan') as 'cyan' | 'gold',
+        confirmedFacilities: (pkg.confirmedFacilities || [])
+          .map((item) => item.trim().slice(0, 180))
+          .filter(Boolean)
+          .slice(0, 12),
+      };
+    });
+
+  const cleanDaySchedules = (program.daySchedules || [])
+    .filter((d) => d.dayLabel.trim().length > 0 || d.focusTitle.trim().length > 0)
+    .slice(0, 14)
+    .map((d, idx) => ({
+      dayLabel: (d.dayLabel || `Hari ${idx + 1}`).trim().slice(0, 30),
+      dateNote: (d.dateNote || '').trim().slice(0, 60),
+      focusTitle: (d.focusTitle || '').trim().slice(0, 160),
+      summary: (d.summary || '').trim().slice(0, 600),
+      highlights: (d.highlights || [])
+        .map((h) => h.trim().slice(0, 200))
+        .filter(Boolean)
+        .slice(0, 8),
+    }));
+
+  const rawWaGroup = (program.whatsappGroupUrl || '').trim().slice(0, 500);
+  if (rawWaGroup && !isSafeHttpUrl(rawWaGroup)) {
+    throw new Error('Link grup WhatsApp program harus diawali dengan https:// atau http://.');
+  }
+
+  const lowestPackagePrice =
+    cleanPackages.length > 0
+      ? Math.min(...cleanPackages.map((p) => p.price))
+      : Math.max(0, Math.min(500000000, Number(program.price) || 0));
+
   const payload = {
     slug: cleanSlug.length >= 3 ? cleanSlug : `${cleanSlug}-prog`,
     name: program.name.trim().slice(0, 180),
     batchLabel: program.batchLabel.trim().slice(0, 80),
+    category: (program.category || '').trim().slice(0, 100),
+    format:
+      program.format === 'online' || program.format === 'hybrid' ? program.format : 'offline',
+    eventType: (program.eventType || '').trim().slice(0, 80),
     description: program.description.trim().slice(0, 2000),
     dateLabel: program.dateLabel.trim().slice(0, 100),
     startDateIso: program.startDateIso.trim().slice(0, 40),
     endDateIso: program.endDateIso.trim().slice(0, 40),
     durationLabel: program.durationLabel.trim().slice(0, 60),
     location: program.location.trim().slice(0, 200),
-    price: Math.max(0, Math.min(500000000, Number(program.price) || 0)),
+    price: lowestPackagePrice,
     quota: Math.max(1, Math.min(5000, Number(program.quota) || 1)),
     reservationHours: Math.max(1, Math.min(720, Number(program.reservationHours) || 48)),
     projectCount: Math.max(
@@ -1692,12 +1837,18 @@ export async function saveProgram(
     targetRevenue: Math.max(0, Number(program.targetRevenue) || 0),
     status: program.status,
     isFeatured: Boolean(program.isFeatured),
+    mentorIds: cleanMentorIds,
+    packages: cleanPackages,
+    daySchedules: cleanDaySchedules,
     facilities: cleanFacilities,
     curriculum: cleanCurriculum,
     bannerUrl: (program.bannerUrl || '').trim().slice(0, 500),
     headline: (program.headline || '').trim().slice(0, 240),
     subheadline: (program.subheadline || '').trim().slice(0, 300),
     targetAudience: cleanTargetAudience,
+    whatsappGroupUrl: rawWaGroup,
+    seoTitle: (program.seoTitle || '').trim().slice(0, 160),
+    seoDescription: (program.seoDescription || '').trim().slice(0, 320),
   };
 
   try {
@@ -1740,8 +1891,27 @@ export async function saveProgram(
     isNew ? 'BUAT_PROGRAM' : 'EDIT_PROGRAM',
     'program',
     program.id,
-    `${isNew ? 'Membuat' : 'Memperbarui'} program "${payload.name}" (Slug: /program/${payload.slug}, Status: ${payload.status}, Kuota: ${payload.quota})`,
+    `${isNew ? 'Membuat' : 'Memperbarui'} program "${payload.name}" (Slug: /event/${payload.slug}, Status: ${payload.status}, Kuota: ${payload.quota})`,
   );
+}
+
+export async function deleteProgram(program: Program): Promise<void> {
+  const path = `programs/${program.id}`;
+  try {
+    await deleteDoc(doc(db, 'programs', program.id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+  try {
+    await logAdminAudit(
+      'HAPUS_PROGRAM',
+      'program',
+      program.id,
+      `Menghapus program pelatihan "${program.name}" (${program.slug}).`,
+    );
+  } catch (auditErr) {
+    console.warn('Non-fatal audit log error after program delete:', auditErr);
+  }
 }
 
 export async function saveWebsiteSettings(settings: WebsiteSettings): Promise<void> {

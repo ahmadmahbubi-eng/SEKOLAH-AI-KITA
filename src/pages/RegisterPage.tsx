@@ -24,6 +24,8 @@ import {
   DEFAULT_PROGRAM,
   DEFAULT_WEBSITE_SETTINGS,
   getParticipantPackageInfo,
+  getProgramPackages,
+  getProgramStartingPrice,
   getTrainingPackageByCode,
   PACKAGE_LEARNING_BENEFITS,
   TRAINING_PACKAGE_LIST,
@@ -166,18 +168,22 @@ export function RegisterPage({
           openProgs[0];
         if (preferred) {
           setSelectedProgramId(preferred.id);
-          const prePkg = getTrainingPackageByCode(initialPackageCode);
+          const prefPackages = getProgramPackages(preferred);
+          const prePkg =
+            prefPackages.find((pkg) => pkg.code === initialPackageCode) ||
+            (prefPackages.length === 1 ? prefPackages[0] : null);
           if (prePkg) {
             setSelectedPackageCode(prePkg.code);
             setTransferAmount(String(prePkg.price));
           } else {
-            setTransferAmount(String(preferred.price));
+            setSelectedPackageCode('');
+            setTransferAmount(String(getProgramStartingPrice(preferred)));
           }
           if (!resumeToken) {
             trackMetaInitiateCheckout({
               programId: preferred.id,
               programName: prePkg ? `${preferred.name} — ${prePkg.name}` : preferred.name,
-              price: prePkg ? prePkg.price : 1950000,
+              price: prePkg ? prePkg.price : getProgramStartingPrice(preferred),
             });
           }
         }
@@ -219,7 +225,12 @@ export function RegisterPage({
   }, [filePreviewUrl]);
 
   const activeProgram = programs.find((p) => p.id === selectedProgramId) || programs[0] || null;
-  const selectedPackage = getTrainingPackageByCode(selectedPackageCode);
+  const programPackages = activeProgram ? getProgramPackages(activeProgram) : TRAINING_PACKAGE_LIST;
+  const isFlagshipProgram = activeProgram?.id === DEFAULT_PROGRAM.id;
+  const startingPrice = activeProgram ? getProgramStartingPrice(activeProgram) : 1950000;
+  const selectedPackage =
+    programPackages.find((pkg) => pkg.code === selectedPackageCode) ||
+    (activeProgram ? getTrainingPackageByCode(selectedPackageCode, activeProgram) : null);
   const ticketPackageInfo = createdTicket ? getParticipantPackageInfo(createdTicket) : null;
   const activeDisplayAmount = createdTicket
     ? createdTicket.amount
@@ -239,16 +250,32 @@ export function RegisterPage({
   const handleSelectPackage = (code: TrainingPackageCode) => {
     setSelectedPackageCode(code);
     setPackageError('');
-    const pkg = getTrainingPackageByCode(code);
+    const pkg =
+      programPackages.find((item) => item.code === code) ||
+      getTrainingPackageByCode(code, activeProgram || undefined);
     if (pkg) {
       setTransferAmount(String(pkg.price));
+    }
+  };
+
+  const handleChangeProgram = (nextId: string) => {
+    setSelectedProgramId(nextId);
+    const nextProg = programs.find((p) => p.id === nextId);
+    const nextPackages = nextProg ? getProgramPackages(nextProg) : [];
+    setPackageError('');
+    if (nextPackages.length === 1) {
+      setSelectedPackageCode(nextPackages[0].code);
+      setTransferAmount(String(nextPackages[0].price));
+    } else {
+      setSelectedPackageCode('');
+      setTransferAmount(String(nextProg ? getProgramStartingPrice(nextProg) : 0));
     }
   };
 
   const validateStep1 = (): boolean => {
     const errors: Partial<Record<keyof BiodataForm, string>> = {};
     if (!selectedPackage) {
-      setPackageError('Wajib memilih salah satu paket pelatihan (Paket Hemat atau Paket Premium).');
+      setPackageError('Wajib memilih salah satu paket pelatihan yang tersedia.');
     } else {
       setPackageError('');
     }
@@ -275,7 +302,7 @@ export function RegisterPage({
         'error',
         'Periksa kembali pilihan paket & biodata Anda',
         !selectedPackage
-          ? 'Pilih Paket Hemat atau Paket Premium terlebih dahulu.'
+          ? 'Pilih salah satu paket pelatihan terlebih dahulu.'
           : 'Beberapa kolom wajib belum diisi dengan benar.',
       );
       return;
@@ -601,8 +628,12 @@ export function RegisterPage({
                 <p className="text-[11px] text-[#94A3B8]">Nominal Pembayaran</p>
                 <p className="font-mono text-lg font-bold text-[#22D3EE] tabular-nums">
                   {activeDisplayAmount !== null
-                    ? formatRupiah(activeDisplayAmount)
-                    : 'Mulai Rp1.950.000'}
+                    ? activeDisplayAmount === 0
+                      ? 'Gratis'
+                      : formatRupiah(activeDisplayAmount)
+                    : startingPrice === 0
+                      ? 'Gratis'
+                      : `Mulai ${formatRupiah(startingPrice)}`}
                 </p>
                 <p className={`text-xs font-medium ${isFull ? 'text-amber-400' : 'text-[#10B981]'}`}>
                   {isFull
@@ -639,10 +670,7 @@ export function RegisterPage({
                     </label>
                     <select
                       value={selectedProgramId}
-                      onChange={(e) => {
-                        const nextId = e.target.value;
-                        setSelectedProgramId(nextId);
-                      }}
+                      onChange={(e) => handleChangeProgram(e.target.value)}
                       className="mt-1.5 w-full rounded-xl border border-slate-700 bg-[#080F1D] px-4 py-3 text-sm text-[#F8FAFC] focus:border-[#22D3EE] focus:outline-none"
                     >
                       {programs.map((p) => (
@@ -662,14 +690,21 @@ export function RegisterPage({
                         Pilih Paket Pelatihan <span className="text-rose-400">*</span>
                       </label>
                       <p className="mt-0.5 text-xs text-[#94A3B8]">
-                        Materi 4 hari intensif dan 10 proyek aplikasi sama di kedua paket. Perbedaan
-                        hanya pada fasilitas penginapan hotel.
+                        {isFlagshipProgram
+                          ? 'Materi 4 hari intensif dan 10 proyek aplikasi sama di kedua paket. Perbedaan hanya pada fasilitas penginapan hotel.'
+                          : `Pilih paket keikutsertaan untuk ${activeProgram.name}.`}
                       </p>
                     </div>
                   </div>
 
-                  <div className="mt-4 grid grid-cols-1 gap-3.5 sm:grid-cols-2" role="radiogroup" aria-label="Pilihan Paket Pelatihan">
-                    {TRAINING_PACKAGE_LIST.map((pkg) => {
+                  <div
+                    className={`mt-4 grid grid-cols-1 gap-3.5 ${
+                      programPackages.length > 1 ? 'sm:grid-cols-2' : ''
+                    }`}
+                    role="radiogroup"
+                    aria-label="Pilihan Paket Pelatihan"
+                  >
+                    {programPackages.map((pkg) => {
                       const isSelected = selectedPackageCode === pkg.code;
                       const isGold = pkg.accent === 'gold';
                       return (
@@ -693,9 +728,11 @@ export function RegisterPage({
                                 <p className="font-display text-base font-bold text-[#F8FAFC]">
                                   {pkg.name}
                                 </p>
-                                <p className="mt-0.5 text-xs text-[#94A3B8]">
-                                  {pkg.lodgingShortLabel}
-                                </p>
+                                {pkg.lodgingShortLabel && (
+                                  <p className="mt-0.5 text-xs text-[#94A3B8]">
+                                    {pkg.lodgingShortLabel}
+                                  </p>
+                                )}
                               </div>
                               <span
                                 className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ${
@@ -715,7 +752,7 @@ export function RegisterPage({
                                 isGold ? 'text-[#EBD077]' : 'text-[#22D3EE]'
                               }`}
                             >
-                              {formatRupiah(pkg.price)}
+                              {pkg.price === 0 ? 'Gratis' : formatRupiah(pkg.price)}
                             </p>
                           </div>
 
@@ -727,11 +764,13 @@ export function RegisterPage({
                                   : 'font-semibold text-[#34D399]'
                               }
                             >
-                              {pkg.highlightLabel}
+                              {pkg.highlightLabel || 'Akses Penuh'}
                             </span>
-                            <span className="text-[#94A3B8]">
-                              {pkg.includesLodging ? 'Termasuk Hotel' : 'Tanpa Hotel'}
-                            </span>
+                            {(isFlagshipProgram || pkg.includesLodging) && (
+                              <span className="text-[#94A3B8]">
+                                {pkg.includesLodging ? 'Termasuk Penginapan' : 'Tanpa Penginapan'}
+                              </span>
+                            )}
                           </div>
                         </button>
                       );
@@ -750,21 +789,21 @@ export function RegisterPage({
                         <p className="mt-0.5 font-semibold text-[#F8FAFC]">{selectedPackage.name}</p>
                       </div>
                       <div>
-                        <span className="text-[#94A3B8]">Fasilitas Penginapan:</span>
+                        <span className="text-[#94A3B8]">Keterangan Paket:</span>
                         <p className="mt-0.5 font-medium text-[#E2E8F0]">
-                          {selectedPackage.lodgingShortLabel}
+                          {selectedPackage.lodgingShortLabel || selectedPackage.lodgingDetailLabel || 'Sesuai ketentuan program'}
                         </p>
                       </div>
                       <div>
                         <span className="text-[#94A3B8]">Total Biaya Pelatihan:</span>
                         <p className="mt-0.5 font-mono font-bold text-[#F8FAFC] tabular-nums">
-                          {formatRupiah(selectedPackage.price)}
+                          {selectedPackage.price === 0 ? 'Gratis' : formatRupiah(selectedPackage.price)}
                         </p>
                       </div>
                       <div>
                         <span className="text-[#94A3B8]">Nominal Pembayaran:</span>
                         <p className="mt-0.5 font-mono font-bold text-[#22D3EE] tabular-nums">
-                          {formatRupiah(selectedPackage.price)}
+                          {selectedPackage.price === 0 ? 'Gratis' : formatRupiah(selectedPackage.price)}
                         </p>
                       </div>
                     </div>
@@ -1030,25 +1069,34 @@ export function RegisterPage({
                               selectedPackage.accent === 'gold' ? 'text-[#EBD077]' : 'text-[#22D3EE]'
                             }`}
                           >
-                            {selectedPackage.name} ({selectedPackage.highlightLabel})
+                            {selectedPackage.name}
+                            {selectedPackage.highlightLabel
+                              ? ` (${selectedPackage.highlightLabel})`
+                              : ''}
                           </p>
                         </div>
                         <div>
-                          <span className="text-xs text-[#94A3B8]">Fasilitas Penginapan:</span>
+                          <span className="text-xs text-[#94A3B8]">Keterangan Paket:</span>
                           <p className="font-medium text-[#F8FAFC]">
-                            {selectedPackage.lodgingDetailLabel}
+                            {selectedPackage.lodgingDetailLabel ||
+                              selectedPackage.lodgingShortLabel ||
+                              'Sesuai ketentuan program'}
                           </p>
                         </div>
                         <div>
                           <span className="text-xs text-[#94A3B8]">Total Biaya Pelatihan:</span>
                           <p className="font-mono font-bold text-[#F8FAFC] tabular-nums">
-                            {formatRupiah(selectedPackage.price)}
+                            {selectedPackage.price === 0
+                              ? 'Gratis'
+                              : formatRupiah(selectedPackage.price)}
                           </p>
                         </div>
                         <div>
                           <span className="text-xs text-[#94A3B8]">Nominal Pembayaran:</span>
                           <p className="font-mono font-bold text-[#22D3EE] tabular-nums">
-                            {formatRupiah(selectedPackage.price)}
+                            {selectedPackage.price === 0
+                              ? 'Gratis'
+                              : formatRupiah(selectedPackage.price)}
                           </p>
                         </div>
                       </>
@@ -1056,8 +1104,10 @@ export function RegisterPage({
                   </div>
                   <div className="mt-4 flex flex-wrap gap-x-4 gap-y-1.5 border-t border-slate-800 pt-3 text-xs text-[#94A3B8]">
                     {[
-                      ...PACKAGE_LEARNING_BENEFITS,
-                      ...(selectedPackage ? selectedPackage.confirmedFacilities : activeProgram.facilities),
+                      ...(isFlagshipProgram ? PACKAGE_LEARNING_BENEFITS : []),
+                      ...(selectedPackage && selectedPackage.confirmedFacilities?.length
+                        ? selectedPackage.confirmedFacilities
+                        : activeProgram.facilities || []),
                     ].map((f) => (
                       <span key={f} className="inline-flex items-center gap-1.5">
                         <Check className="h-3.5 w-3.5 text-[#10B981]" />

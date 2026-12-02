@@ -15,14 +15,16 @@ export type RegistrationStatus =
   | 'cancelled'
   | 'expired';
 
-export type ProgramStatus = 'open' | 'closed' | 'archived';
+export type ProgramStatus = 'open' | 'upcoming' | 'closed' | 'archived';
 
-export type TrainingPackageCode = 'paket_hemat' | 'paket_premium';
+export type ProgramFormat = 'offline' | 'online' | 'hybrid';
+
+export type TrainingPackageCode = string;
 
 export interface TrainingPackageOption {
   code: TrainingPackageCode;
-  name: 'Paket Hemat' | 'Paket Premium';
-  price: 1950000 | 2700000;
+  name: string;
+  price: number;
   includesLodging: boolean;
   lodgingShortLabel: string;
   lodgingDetailLabel: string;
@@ -30,6 +32,14 @@ export interface TrainingPackageOption {
   ctaLabel: string;
   accent: 'cyan' | 'gold';
   confirmedFacilities: string[];
+}
+
+export interface ProgramDaySchedule {
+  dayLabel: string;
+  dateNote: string;
+  focusTitle: string;
+  summary: string;
+  highlights?: string[];
 }
 
 export interface ProjectItem {
@@ -233,6 +243,15 @@ export interface Program {
   headline?: string;
   subheadline?: string;
   targetAudience?: TargetAudienceItem[];
+  category?: string;
+  format?: ProgramFormat;
+  eventType?: string;
+  mentorIds?: string[];
+  packages?: TrainingPackageOption[];
+  daySchedules?: ProgramDaySchedule[];
+  whatsappGroupUrl?: string;
+  seoTitle?: string;
+  seoDescription?: string;
   createdAt?: Timestamp | unknown;
   updatedAt?: Timestamp | unknown;
 }

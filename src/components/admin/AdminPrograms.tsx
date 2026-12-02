@@ -1,32 +1,63 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   Archive,
+  Calendar,
   Check,
+  Clock,
   Copy,
   Edit3,
   ExternalLink,
+  Globe,
   Layers,
+  Link2,
   Loader2,
   Lock,
+  MapPin,
+  Package,
   Plus,
+  Search,
   Trash2,
   Unlock,
   Upload,
+  Users,
   X,
 } from 'lucide-react';
 import { useToast } from '../../context/ToastContext';
-import { INITIAL_FACILITIES, INITIAL_PROJECTS } from '../../lib/defaults';
+import {
+  DEFAULT_PROGRAM,
+  INITIAL_FACILITIES,
+  INITIAL_PROJECTS,
+  PROGRAM_CATEGORIES,
+  PROGRAM_EVENT_TYPES,
+  TRAINING_PACKAGE_LIST,
+  getProgramFormatLabel,
+  getProgramPackages,
+  getProgramStartingPrice,
+  getProgramStatusLabel,
+} from '../../lib/defaults';
 import { computeRemainingSeats, formatRupiah } from '../../lib/format';
-import { saveProgram, uploadAdminAsset } from '../../lib/sakitaService';
+import { deleteProgram, saveProgram, uploadAdminAsset } from '../../lib/sakitaService';
 import { ResolvedAssetImage } from '../ResolvedAssetImage';
-import type { Program, ProgramStatus, ProjectItem, TargetAudienceItem } from '../../types';
+import type {
+  Program,
+  ProgramDaySchedule,
+  ProgramFormat,
+  ProgramStatus,
+  ProjectItem,
+  Registration,
+  TargetAudienceItem,
+  TrainerProfile,
+  TrainingPackageOption,
+} from '../../types';
 
 interface AdminProgramsProps {
   programs: Program[];
+  trainers?: TrainerProfile[];
+  registrations?: Registration[];
   onPreviewProgram?: (slug: string) => void;
 }
 
-type EditorTab = 'info' | 'hero' | 'materi' | 'fasilitas';
+type EditorTab = 'info' | 'paket' | 'mentor' | 'materi' | 'fasilitas';
 
 const ICON_OPTIONS = [
   { value: 'UserPlus', label: 'Pendaftaran / PPDB' },
@@ -52,6 +83,28 @@ function slugify(value: string): string {
     .slice(0, 90);
 }
 
+function slugifyPackageCode(value: string): string {
+  return value
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9\s_-]+/g, '')
+    .replace(/[\s-]+/g, '_')
+    .replace(/_+/g, '_')
+    .replace(/^_|_$/g, '')
+    .slice(0, 40);
+}
+
+function getMentorInitials(name: string): string {
+  const parts = name
+    .replace(/,.*$/, '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (parts.length === 0) return 'MS';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+}
+
 function createEmptyProgram(): Program {
   const year = new Date().getFullYear();
   const suffix = Math.random().toString(36).slice(2, 6);
@@ -61,6 +114,9 @@ function createEmptyProgram(): Program {
     slug: id,
     name: '',
     batchLabel: `PROGRAM PELATIHAN AI ${year}`,
+    category: PROGRAM_CATEGORIES[0],
+    format: 'offline',
+    eventType: PROGRAM_EVENT_TYPES[1],
     description: '',
     dateLabel: '',
     startDateIso: `${year}-12-28T08:00:00+07:00`,
@@ -78,6 +134,12 @@ function createEmptyProgram(): Program {
     targetRevenue: 45000000,
     status: 'open',
     isFeatured: false,
+    mentorIds: [],
+    packages: [],
+    daySchedules: [],
+    whatsappGroupUrl: '',
+    seoTitle: '',
+    seoDescription: '',
     facilities: [...INITIAL_FACILITIES],
     curriculum: [
       {
@@ -123,36 +185,116 @@ function cloneProgramAsTemplate(source: Program): Program {
     reservedCount: 0,
     waitlistCount: 0,
     registrationSeq: 0,
-    status: 'open',
+    status: 'upcoming',
     isFeatured: false,
+    mentorIds: [...(source.mentorIds || [])],
+    packages: (source.packages || []).map((pkg) => ({
+      ...pkg,
+      confirmedFacilities: [...(pkg.confirmedFacilities || [])],
+    })),
+    daySchedules: (source.daySchedules || []).map((d) => ({
+      ...d,
+      highlights: [...(d.highlights || [])],
+    })),
     facilities: [...(source.facilities || [])],
     curriculum: (source.curriculum || []).map((item) => ({ ...item })),
     targetAudience: (source.targetAudience || []).map((item) => ({ ...item })),
     bannerUrl: source.bannerUrl || '',
     headline: source.headline || '',
     subheadline: source.subheadline || '',
+    whatsappGroupUrl: source.whatsappGroupUrl || '',
+    seoTitle: source.seoTitle || '',
+    seoDescription: source.seoDescription || '',
   };
 }
 
-export function AdminPrograms({ programs, onPreviewProgram }: AdminProgramsProps) {
+export function AdminPrograms({
+  programs,
+  trainers = [],
+  registrations = [],
+  onPreviewProgram,
+}: AdminProgramsProps) {
   const { toast } = useToast();
+  const [statusFilter, setStatusFilter] = useState<'all' | ProgramStatus>('all');
+  const [searchQuery, setSearchQuery] = useState('');
   const [editing, setEditing] = useState<{ program: Program; isNew: boolean; autoSlug: boolean } | null>(null);
   const [editorTab, setEditorTab] = useState<EditorTab>('info');
   const [facilitiesText, setFacilitiesText] = useState('');
   const [saving, setSaving] = useState(false);
   const [uploadingBanner, setUploadingBanner] = useState(false);
-  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Program | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const regCountByProgram = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const r of registrations) {
+      map.set(r.programId, (map.get(r.programId) || 0) + 1);
+    }
+    return map;
+  }, [registrations]);
+
+  const activeRegCountByProgram = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const r of registrations) {
+      if (r.registrationStatus === 'cancelled') continue;
+      map.set(r.programId, (map.get(r.programId) || 0) + 1);
+    }
+    return map;
+  }, [registrations]);
+
+  const summary = useMemo(() => {
+    const openCount = programs.filter((p) => p.status === 'open').length;
+    const upcomingCount = programs.filter((p) => p.status === 'upcoming').length;
+    const totalActiveRegs = registrations.filter((r) => r.registrationStatus !== 'cancelled').length;
+    return {
+      total: programs.length,
+      openCount,
+      upcomingCount,
+      totalActiveRegs,
+    };
+  }, [programs, registrations]);
+
+  const filteredPrograms = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return programs.filter((p) => {
+      if (statusFilter !== 'all' && p.status !== statusFilter) return false;
+      if (!q) return true;
+      return (
+        p.name.toLowerCase().includes(q) ||
+        (p.slug || '').toLowerCase().includes(q) ||
+        (p.category || '').toLowerCase().includes(q) ||
+        (p.location || '').toLowerCase().includes(q) ||
+        (p.batchLabel || '').toLowerCase().includes(q)
+      );
+    });
+  }, [programs, statusFilter, searchQuery]);
 
   const openEditor = (program: Program, isNew: boolean, autoSlug = false) => {
     setEditing({
       program: {
         ...program,
+        category: program.category || PROGRAM_CATEGORIES[0],
+        format: program.format || 'offline',
+        eventType: program.eventType || PROGRAM_EVENT_TYPES[0],
+        mentorIds: [...(program.mentorIds || [])],
+        packages: (program.packages || []).map((pkg) => ({
+          ...pkg,
+          confirmedFacilities: [...(pkg.confirmedFacilities || [])],
+        })),
+        daySchedules: (program.daySchedules || []).map((d) => ({
+          ...d,
+          highlights: [...(d.highlights || [])],
+        })),
         facilities: [...(program.facilities || [])],
         curriculum: (program.curriculum || []).map((item) => ({ ...item })),
         targetAudience: (program.targetAudience || []).map((item) => ({ ...item })),
         bannerUrl: program.bannerUrl || '',
         headline: program.headline || '',
         subheadline: program.subheadline || '',
+        whatsappGroupUrl: program.whatsappGroupUrl || '',
+        seoTitle: program.seoTitle || '',
+        seoDescription: program.seoDescription || '',
       },
       isNew,
       autoSlug,
@@ -165,15 +307,14 @@ export function AdminPrograms({ programs, onPreviewProgram }: AdminProgramsProps
     setEditing((prev) => (prev ? { ...prev, program: { ...prev.program, [key]: value } } : null));
   };
 
-  const handleCopyLink = async (program: Program) => {
-    const shareUrl = `${window.location.origin}/program/${encodeURIComponent(program.slug || program.id)}`;
+  const handleCopyUrl = async (key: string, url: string, title: string) => {
     try {
-      await navigator.clipboard.writeText(shareUrl);
-      setCopiedId(program.id);
-      toast('success', 'Link halaman pelatihan disalin', shareUrl);
-      setTimeout(() => setCopiedId((prev) => (prev === program.id ? null : prev)), 2500);
+      await navigator.clipboard.writeText(url);
+      setCopiedKey(key);
+      toast('success', title, url);
+      setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 2500);
     } catch {
-      toast('info', 'Salin link pelatihan secara manual', shareUrl);
+      toast('info', 'Salin tautan secara manual', url);
     }
   };
 
@@ -191,6 +332,74 @@ export function AdminPrograms({ programs, onPreviewProgram }: AdminProgramsProps
     }
   };
 
+  // --- Package Builder Handlers ---
+  const handleAddPackage = () => {
+    if (!editing) return;
+    const current = editing.program.packages || [];
+    if (current.length >= 6) {
+      toast('info', 'Maksimal 6 pilihan paket per event.');
+      return;
+    }
+    const idx = current.length + 1;
+    const nextPkg: TrainingPackageOption = {
+      code: `paket_${idx}`,
+      name: `Paket ${idx}`,
+      price: editing.program.price || 1000000,
+      includesLodging: false,
+      lodgingShortLabel:
+        editing.program.format === 'online' ? 'Pelatihan Online Interaktif' : 'Tanpa fasilitas penginapan',
+      lodgingDetailLabel:
+        editing.program.format === 'online'
+          ? 'Akses penuh sesi pelatihan online, rekaman, dan modul praktik'
+          : 'Akses penuh seluruh sesi pelatihan (tanpa penginapan hotel)',
+      highlightLabel: idx === 1 ? 'Pilihan Hemat' : 'Fasilitas Lebih Lengkap',
+      ctaLabel: `Pilih Paket ${idx}`,
+      accent: idx % 2 === 0 ? 'gold' : 'cyan',
+      confirmedFacilities: ['Akses penuh sesi pelatihan', 'Modul praktik terstruktur'],
+    };
+    updateProgramField('packages', [...current, nextPkg]);
+  };
+
+  const handleLoadSakitaPackages = () => {
+    if (!editing) return;
+    updateProgramField(
+      'packages',
+      TRAINING_PACKAGE_LIST.map((pkg) => ({
+        ...pkg,
+        confirmedFacilities: [...pkg.confirmedFacilities],
+      })),
+    );
+    toast('success', 'Template Paket Hemat & Premium SAKITA dimuat.');
+  };
+
+  const handleUpdatePackage = <K extends keyof TrainingPackageOption>(
+    idx: number,
+    field: K,
+    value: TrainingPackageOption[K],
+  ) => {
+    if (!editing) return;
+    const next = (editing.program.packages || []).map((pkg, i) =>
+      i === idx ? { ...pkg, [field]: value } : pkg,
+    );
+    updateProgramField('packages', next);
+  };
+
+  const handleRemovePackage = (idx: number) => {
+    if (!editing) return;
+    const next = (editing.program.packages || []).filter((_, i) => i !== idx);
+    updateProgramField('packages', next);
+  };
+
+  // --- Mentor Assignment Handlers ---
+  const handleToggleMentor = (trainerId: string) => {
+    if (!editing) return;
+    const current = editing.program.mentorIds || [];
+    const exists = current.includes(trainerId);
+    const next = exists ? current.filter((id) => id !== trainerId) : [...current, trainerId];
+    updateProgramField('mentorIds', next);
+  };
+
+  // --- Curriculum Handlers ---
   const handleAddCurriculumItem = () => {
     if (!editing) return;
     const nextNum = String(editing.program.curriculum.length + 1).padStart(2, '0');
@@ -235,6 +444,40 @@ export function AdminPrograms({ programs, onPreviewProgram }: AdminProgramsProps
     });
   };
 
+  // --- Day Schedules Handlers ---
+  const handleAddDaySchedule = () => {
+    if (!editing) return;
+    const current = editing.program.daySchedules || [];
+    if (current.length >= 14) return;
+    const nextDay: ProgramDaySchedule = {
+      dayLabel: `Hari ${current.length + 1}`,
+      dateNote: '',
+      focusTitle: '',
+      summary: '',
+      highlights: [],
+    };
+    updateProgramField('daySchedules', [...current, nextDay]);
+  };
+
+  const handleUpdateDaySchedule = <K extends keyof ProgramDaySchedule>(
+    idx: number,
+    field: K,
+    value: ProgramDaySchedule[K],
+  ) => {
+    if (!editing) return;
+    const next = (editing.program.daySchedules || []).map((d, i) =>
+      i === idx ? { ...d, [field]: value } : d,
+    );
+    updateProgramField('daySchedules', next);
+  };
+
+  const handleRemoveDaySchedule = (idx: number) => {
+    if (!editing) return;
+    const next = (editing.program.daySchedules || []).filter((_, i) => i !== idx);
+    updateProgramField('daySchedules', next);
+  };
+
+  // --- Target Audience Handlers ---
   const handleAddTargetAudience = () => {
     if (!editing) return;
     const current = editing.program.targetAudience || [];
@@ -273,6 +516,38 @@ export function AdminPrograms({ programs, onPreviewProgram }: AdminProgramsProps
       return;
     }
 
+    // Validate custom packages if present
+    const cleanedPackages = (p.packages || [])
+      .filter((pkg) => pkg.name.trim().length > 0)
+      .map((pkg, idx) => {
+        const cleanCode = slugifyPackageCode(pkg.code || pkg.name) || `paket_${idx + 1}`;
+        return {
+          ...pkg,
+          code: cleanCode,
+          name: pkg.name.trim(),
+          price: Math.max(0, Number(pkg.price) || 0),
+          lodgingShortLabel: pkg.lodgingShortLabel.trim() || (pkg.includesLodging ? 'Dengan penginapan' : 'Tanpa penginapan'),
+          lodgingDetailLabel:
+            pkg.lodgingDetailLabel.trim() ||
+            pkg.lodgingShortLabel.trim() ||
+            (pkg.includesLodging ? 'Termasuk fasilitas penginapan' : 'Tanpa fasilitas penginapan'),
+          highlightLabel: pkg.highlightLabel.trim() || pkg.name.trim(),
+          ctaLabel: pkg.ctaLabel.trim() || `Pilih ${pkg.name.trim()}`,
+          confirmedFacilities: (pkg.confirmedFacilities || []).map((f) => f.trim()).filter(Boolean),
+        };
+      });
+
+    // Check duplicate package codes
+    const codeSet = new Set<string>();
+    for (const pkg of cleanedPackages) {
+      if (codeSet.has(pkg.code)) {
+        setEditorTab('paket');
+        toast('error', `Kode paket "${pkg.code}" duplikat`, 'Setiap paket harus memiliki kode unik.');
+        return;
+      }
+      codeSet.add(pkg.code);
+    }
+
     setSaving(true);
     try {
       const facilities = facilitiesText
@@ -288,29 +563,47 @@ export function AdminPrograms({ programs, onPreviewProgram }: AdminProgramsProps
           number: item.number.trim() || String(idx + 1).padStart(2, '0'),
         }));
 
+      const cleanedSchedules = (p.daySchedules || [])
+        .filter((d) => d.dayLabel.trim().length > 0 || d.focusTitle.trim().length > 0)
+        .map((d, idx) => ({
+          dayLabel: d.dayLabel.trim() || `Hari ${idx + 1}`,
+          dateNote: d.dateNote.trim(),
+          focusTitle: d.focusTitle.trim(),
+          summary: d.summary.trim(),
+          highlights: (d.highlights || []).map((h) => h.trim()).filter(Boolean),
+        }));
+
       const rawSlug = slugify(p.slug || p.name) || p.id.toLowerCase();
       const slugConflict = programs.some((other) => other.id !== p.id && other.slug === rawSlug);
       const finalSlug = slugConflict ? `${rawSlug}-${p.id.slice(-4)}` : rawSlug;
+
+      const effectivePrice =
+        cleanedPackages.length > 0
+          ? Math.max(...cleanedPackages.map((pkg) => pkg.price))
+          : Math.max(0, Number(p.price) || 0);
+      const safeQuota = Math.max(1, Number(p.quota) || 30);
 
       await saveProgram(
         {
           ...p,
           slug: finalSlug,
-          price: Number(p.price),
-          quota: Math.max(1, Number(p.quota)),
-          reservationHours: Math.max(1, Number(p.reservationHours)),
+          price: effectivePrice,
+          quota: safeQuota,
+          reservationHours: Math.max(1, Number(p.reservationHours) || 48),
           projectCount: Math.max(1, Number(p.projectCount) || cleanedCurriculum.length || 1),
-          targetRevenue: Number(p.price) * Math.max(1, Number(p.quota)),
+          targetRevenue: effectivePrice * safeQuota,
           facilities,
           curriculum: cleanedCurriculum,
+          packages: cleanedPackages,
+          daySchedules: cleanedSchedules,
         },
         editing.isNew,
         programs,
       );
       toast(
         'success',
-        editing.isNew ? 'Pelatihan baru berhasil dipublikasikan' : 'Program pelatihan diperbarui',
-        `Halaman otomatis tersedia di /program/${finalSlug}`,
+        editing.isNew ? 'Event pelatihan baru berhasil disimpan' : 'Program pelatihan diperbarui',
+        `Halaman publik otomatis tersedia di /event/${finalSlug}`,
       );
       setEditing(null);
     } catch (err) {
@@ -323,198 +616,399 @@ export function AdminPrograms({ programs, onPreviewProgram }: AdminProgramsProps
   const handleQuickStatus = async (program: Program, nextStatus: ProgramStatus) => {
     try {
       await saveProgram({ ...program, status: nextStatus }, false);
-      toast('success', `Status program diubah menjadi ${nextStatus.toUpperCase()}`);
+      toast('success', `Status diubah menjadi ${getProgramStatusLabel(nextStatus)}`);
     } catch (err) {
       toast('error', 'Gagal mengubah status program', err instanceof Error ? err.message : undefined);
     }
   };
 
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget || deleting) return;
+    setDeleting(true);
+    try {
+      await deleteProgram(deleteTarget);
+      toast('success', 'Event pelatihan dihapus', `"${deleteTarget.name}" berhasil dihapus.`);
+      setDeleteTarget(null);
+    } catch (err) {
+      toast('error', 'Gagal menghapus event', err instanceof Error ? err.message : undefined);
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
+      {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="font-display text-2xl font-bold text-slate-900">Program Pelatihan</h1>
+          <h1 className="font-display text-2xl font-bold text-slate-900">
+            Program &amp; Event Pelatihan
+          </h1>
           <p className="mt-0.5 text-sm text-slate-500">
-            Tambah pelatihan baru kapan saja — halaman katalog, materi, jadwal, dan formulir pendaftaran langsung terbentuk otomatis
+            Kelola multi-event SAKITA: bootcamp, workshop, kelas online, paket harga khusus, penugasan mentor, dan link halaman event otomatis
           </p>
         </div>
         <button
           type="button"
           onClick={() => openEditor(createEmptyProgram(), true, true)}
-          className="inline-flex h-10 items-center gap-2 rounded-lg bg-slate-900 px-4 text-xs font-semibold text-white hover:bg-slate-800"
+          className="inline-flex h-10 items-center gap-2 rounded-lg bg-slate-900 px-4 text-xs font-semibold text-white hover:bg-slate-800 whitespace-nowrap shrink-0"
         >
           <Plus className="h-4 w-4" />
-          <span>Buat Pelatihan Baru</span>
+          <span>Buat Event Pelatihan</span>
         </button>
       </div>
 
-      <div className="grid grid-cols-1 gap-4">
-        {programs.map((p) => {
-          const remaining = computeRemainingSeats(p.quota, p.confirmedCount, p.reservedCount);
-          const moduleCount = p.curriculum?.length || p.projectCount;
-          const sharePath = `/program/${p.slug || p.id}`;
-          return (
-            <div key={p.id} className="rounded-xl border border-slate-200 bg-white p-6">
-              <div className="flex flex-wrap items-start justify-between gap-4">
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-                    <span className="font-mono font-semibold text-indigo-600">{p.id}</span>
-                    <span>·</span>
-                    <span>{p.batchLabel}</span>
-                    <span>·</span>
-                    <span
-                      className={`font-semibold ${
-                        p.status === 'open'
-                          ? 'text-emerald-700'
-                          : p.status === 'closed'
-                            ? 'text-amber-700'
-                            : 'text-slate-500'
-                      }`}
-                    >
-                      {p.status === 'open'
-                        ? 'Pendaftaran Dibuka'
-                        : p.status === 'closed'
-                          ? 'Pendaftaran Ditutup'
-                          : 'Diarsipkan'}
-                    </span>
-                    {p.isFeatured && (
-                      <>
-                        <span>·</span>
-                        <span className="font-semibold text-slate-900">Program Utama</span>
-                      </>
-                    )}
-                  </div>
-                  <h2 className="mt-1.5 font-display text-lg font-bold text-slate-900">{p.name}</h2>
-                  <p className="mt-1 text-xs text-slate-500">
-                    {p.dateLabel} · {p.location} · {p.durationLabel} · {moduleCount} Materi Praktik
-                  </p>
-                  <p className="mt-1.5 font-mono text-[11px] text-slate-500">
-                    URL Halaman Khusus: <span className="text-slate-800">{sharePath}</span>
-                  </p>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => openEditor(p, false, false)}
-                    className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                  >
-                    <Edit3 className="h-3.5 w-3.5" />
-                    <span>Edit</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => openEditor(cloneProgramAsTemplate(p), true, false)}
-                    className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                  >
-                    <Layers className="h-3.5 w-3.5" />
-                    <span>Duplikat</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleCopyLink(p)}
-                    className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                  >
-                    {copiedId === p.id ? (
-                      <Check className="h-3.5 w-3.5 text-emerald-600" />
-                    ) : (
-                      <Copy className="h-3.5 w-3.5" />
-                    )}
-                    <span>{copiedId === p.id ? 'Tersalin' : 'Salin Link'}</span>
-                  </button>
-                  {onPreviewProgram && p.status !== 'archived' && (
-                    <button
-                      type="button"
-                      onClick={() => onPreviewProgram(p.slug || p.id)}
-                      className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
-                    >
-                      <ExternalLink className="h-3.5 w-3.5" />
-                      <span>Lihat Halaman</span>
-                    </button>
-                  )}
-                  {p.status === 'open' ? (
-                    <button
-                      type="button"
-                      onClick={() => handleQuickStatus(p, 'closed')}
-                      className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 text-xs font-semibold text-amber-800 hover:bg-amber-100"
-                    >
-                      <Lock className="h-3.5 w-3.5" />
-                      <span>Tutup</span>
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => handleQuickStatus(p, 'open')}
-                      className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
-                    >
-                      <Unlock className="h-3.5 w-3.5" />
-                      <span>Buka</span>
-                    </button>
-                  )}
-                  {p.status !== 'archived' && (
-                    <button
-                      type="button"
-                      onClick={() => handleQuickStatus(p, 'archived')}
-                      className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 px-3 text-xs font-semibold text-slate-600 hover:bg-slate-100"
-                    >
-                      <Archive className="h-3.5 w-3.5" />
-                      <span>Arsipkan</span>
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              <div className="mt-5 grid grid-cols-2 gap-4 border-t border-slate-100 pt-4 text-xs sm:grid-cols-5">
-                <div>
-                  <span className="text-slate-500">Biaya</span>
-                  <p className="mt-0.5 font-mono font-semibold text-slate-900 tabular-nums">
-                    {formatRupiah(p.price)}
-                  </p>
-                </div>
-                <div>
-                  <span className="text-slate-500">Kuota Total</span>
-                  <p className="mt-0.5 font-mono font-semibold text-slate-900 tabular-nums">
-                    {p.quota} kursi
-                  </p>
-                </div>
-                <div>
-                  <span className="text-slate-500">Lunas / Reservasi</span>
-                  <p className="mt-0.5 font-mono font-semibold text-slate-900 tabular-nums">
-                    {p.confirmedCount} / {p.reservedCount}
-                  </p>
-                </div>
-                <div>
-                  <span className="text-slate-500">Sisa Kuota</span>
-                  <p className="mt-0.5 font-mono font-semibold text-emerald-700 tabular-nums">
-                    {remaining} kursi
-                  </p>
-                </div>
-                <div>
-                  <span className="text-slate-500">Daftar Tunggu / TTL</span>
-                  <p className="mt-0.5 font-mono font-semibold text-slate-900 tabular-nums">
-                    {p.waitlistCount} · {p.reservationHours} jam
-                  </p>
-                </div>
-              </div>
-            </div>
-          );
-        })}
+      {/* KPI Strip */}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div className="rounded-xl border border-slate-200 bg-white p-4">
+          <p className="text-xs text-slate-500">Total Event</p>
+          <p className="mt-1 font-mono text-2xl font-bold text-slate-900 tabular-nums">
+            {summary.total}
+          </p>
+        </div>
+        <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/40 p-4">
+          <p className="text-xs text-emerald-700">Pendaftaran Dibuka</p>
+          <p className="mt-1 font-mono text-2xl font-bold text-emerald-800 tabular-nums">
+            {summary.openCount}
+          </p>
+        </div>
+        <div className="rounded-xl border border-sky-200/80 bg-sky-50/40 p-4">
+          <p className="text-xs text-sky-700">Segera Dibuka</p>
+          <p className="mt-1 font-mono text-2xl font-bold text-sky-800 tabular-nums">
+            {summary.upcomingCount}
+          </p>
+        </div>
+        <div className="rounded-xl border border-slate-200 bg-white p-4">
+          <p className="text-xs text-slate-500">Total Pendaftar Aktif</p>
+          <p className="mt-1 font-mono text-2xl font-bold text-slate-900 tabular-nums">
+            {summary.totalActiveRegs}
+          </p>
+        </div>
       </div>
 
-      {/* Create / Edit Tabbed Program Studio Modal */}
+      {/* Filter & Search Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3.5">
+        <div className="flex flex-wrap items-center gap-1 rounded-lg bg-slate-100 p-1">
+          {(
+            [
+              { id: 'all', label: 'Semua' },
+              { id: 'open', label: 'Dibuka' },
+              { id: 'upcoming', label: 'Segera Dibuka' },
+              { id: 'closed', label: 'Ditutup' },
+              { id: 'archived', label: 'Arsip' },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setStatusFilter(tab.id)}
+              className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                statusFilter === tab.id
+                  ? 'bg-white text-slate-900 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="relative w-full sm:w-64">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Cari event, lokasi, kategori..."
+            className="h-9 w-full rounded-lg border border-slate-300 pl-9 pr-3 text-xs text-slate-900 focus:border-slate-900 focus:outline-none"
+          />
+        </div>
+      </div>
+
+      {/* Events List */}
+      <div className="grid grid-cols-1 gap-4">
+        {filteredPrograms.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-500">
+            Tidak ada event pelatihan yang sesuai dengan filter saat ini.
+          </div>
+        ) : (
+          filteredPrograms.map((p) => {
+            const remaining = computeRemainingSeats(p.quota, p.confirmedCount, p.reservedCount);
+            const moduleCount = p.curriculum?.length || p.projectCount;
+            const sharePath = `/event/${p.slug || p.id}`;
+            const fullEventUrl = `${window.location.origin}${sharePath}`;
+            const fullRegisterUrl = `${window.location.origin}/daftar?program=${encodeURIComponent(p.id)}`;
+            const startingPrice = getProgramStartingPrice(p);
+            const pkgs = getProgramPackages(p);
+            const totalRegsForEvent = regCountByProgram.get(p.id) || 0;
+            const activeRegsForEvent = activeRegCountByProgram.get(p.id) || 0;
+            const canDelete = totalRegsForEvent === 0 && p.id !== DEFAULT_PROGRAM.id;
+            const assignedMentors =
+              p.mentorIds && p.mentorIds.length > 0
+                ? trainers.filter((t) => p.mentorIds?.includes(t.id))
+                : [];
+
+            return (
+              <div key={p.id} className="rounded-xl border border-slate-200 bg-white p-6">
+                <div className="flex flex-wrap items-start justify-between gap-4">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                      <span className="font-mono font-semibold text-indigo-600">{p.id}</span>
+                      <span>·</span>
+                      <span
+                        className={`font-semibold ${
+                          p.status === 'open'
+                            ? 'text-emerald-700'
+                            : p.status === 'upcoming'
+                              ? 'text-sky-700'
+                              : p.status === 'closed'
+                                ? 'text-amber-700'
+                                : 'text-slate-500'
+                        }`}
+                      >
+                        {getProgramStatusLabel(p.status)}
+                      </span>
+                      <span>·</span>
+                      <span className="font-medium text-slate-700">
+                        {getProgramFormatLabel(p.format)}
+                      </span>
+                      {p.category && (
+                        <>
+                          <span>·</span>
+                          <span>{p.category}</span>
+                        </>
+                      )}
+                      {p.eventType && (
+                        <>
+                          <span>·</span>
+                          <span>{p.eventType}</span>
+                        </>
+                      )}
+                      {p.isFeatured && (
+                        <>
+                          <span>·</span>
+                          <span className="font-semibold text-slate-900">Program Utama</span>
+                        </>
+                      )}
+                    </div>
+
+                    <h2 className="mt-1.5 font-display text-lg font-bold text-slate-900">{p.name}</h2>
+
+                    <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500">
+                      <span className="inline-flex items-center gap-1">
+                        <Calendar className="h-3.5 w-3.5 text-slate-400" />
+                        {p.dateLabel}
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        <MapPin className="h-3.5 w-3.5 text-slate-400" />
+                        {p.location}
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        <Clock className="h-3.5 w-3.5 text-slate-400" />
+                        {p.durationLabel} · {moduleCount} Materi
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        <Users className="h-3.5 w-3.5 text-slate-400" />
+                        {assignedMentors.length > 0
+                          ? `Mentor: ${assignedMentors.map((m) => m.fullName).join(', ')}`
+                          : 'Mentor: Semua Mentor Aktif'}
+                      </span>
+                    </div>
+
+                    <p className="mt-2 font-mono text-[11px] text-slate-500">
+                      URL Event: <span className="text-slate-800">{sharePath}</span>
+                    </p>
+                  </div>
+
+                  {/* Action Buttons */}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => openEditor(p, false, false)}
+                      className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                    >
+                      <Edit3 className="h-3.5 w-3.5" />
+                      <span>Edit</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openEditor(cloneProgramAsTemplate(p), true, false)}
+                      className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                    >
+                      <Layers className="h-3.5 w-3.5" />
+                      <span>Duplikat</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleCopyUrl(`event-${p.id}`, fullEventUrl, 'Link halaman event disalin')
+                      }
+                      className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                    >
+                      {copiedKey === `event-${p.id}` ? (
+                        <Check className="h-3.5 w-3.5 text-emerald-600" />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5" />
+                      )}
+                      <span>{copiedKey === `event-${p.id}` ? 'Tersalin' : 'Salin Link Event'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleCopyUrl(`reg-${p.id}`, fullRegisterUrl, 'Link formulir daftar disalin')
+                      }
+                      className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                    >
+                      {copiedKey === `reg-${p.id}` ? (
+                        <Check className="h-3.5 w-3.5 text-emerald-600" />
+                      ) : (
+                        <Link2 className="h-3.5 w-3.5" />
+                      )}
+                      <span>{copiedKey === `reg-${p.id}` ? 'Tersalin' : 'Link Daftar'}</span>
+                    </button>
+                    {onPreviewProgram && p.status !== 'archived' && (
+                      <button
+                        type="button"
+                        onClick={() => onPreviewProgram(p.slug || p.id)}
+                        className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 whitespace-nowrap"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" />
+                        <span>Lihat Event</span>
+                      </button>
+                    )}
+                    {p.status === 'open' ? (
+                      <button
+                        type="button"
+                        onClick={() => handleQuickStatus(p, 'closed')}
+                        className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 text-xs font-semibold text-amber-800 hover:bg-amber-100 whitespace-nowrap"
+                      >
+                        <Lock className="h-3.5 w-3.5" />
+                        <span>Tutup</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => handleQuickStatus(p, 'open')}
+                        className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 whitespace-nowrap"
+                      >
+                        <Unlock className="h-3.5 w-3.5" />
+                        <span>Buka</span>
+                      </button>
+                    )}
+                    {p.status !== 'archived' && (
+                      <button
+                        type="button"
+                        onClick={() => handleQuickStatus(p, 'archived')}
+                        className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 px-3 text-xs font-semibold text-slate-600 hover:bg-slate-100 whitespace-nowrap"
+                      >
+                        <Archive className="h-3.5 w-3.5" />
+                        <span>Arsipkan</span>
+                      </button>
+                    )}
+                    {canDelete && (
+                      <button
+                        type="button"
+                        onClick={() => setDeleteTarget(p)}
+                        title="Hapus event (hanya tersedia jika belum ada pendaftar)"
+                        className="inline-flex h-9 items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 text-xs font-semibold text-rose-700 hover:bg-rose-100 whitespace-nowrap"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Metrics Strip */}
+                <div className="mt-5 grid grid-cols-2 gap-4 border-t border-slate-100 pt-4 text-xs sm:grid-cols-6">
+                  <div>
+                    <span className="text-slate-500">Biaya Mulai</span>
+                    <p className="mt-0.5 font-mono font-semibold text-slate-900 tabular-nums">
+                      {startingPrice === 0 ? 'Gratis' : formatRupiah(startingPrice)}
+                    </p>
+                  </div>
+                  <div>
+                    <span className="text-slate-500">Pilihan Paket</span>
+                    <p className="mt-0.5 font-mono font-semibold text-slate-900 tabular-nums">
+                      {pkgs.length} paket
+                    </p>
+                  </div>
+                  <div>
+                    <span className="text-slate-500">Kuota Total</span>
+                    <p className="mt-0.5 font-mono font-semibold text-slate-900 tabular-nums">
+                      {p.quota} kursi
+                    </p>
+                  </div>
+                  <div>
+                    <span className="text-slate-500">Pendaftar Aktif</span>
+                    <p className="mt-0.5 font-mono font-semibold text-slate-900 tabular-nums">
+                      {activeRegsForEvent} peserta
+                    </p>
+                  </div>
+                  <div>
+                    <span className="text-slate-500">Lunas / Reservasi</span>
+                    <p className="mt-0.5 font-mono font-semibold text-slate-900 tabular-nums">
+                      {p.confirmedCount} / {p.reservedCount}
+                    </p>
+                  </div>
+                  <div>
+                    <span className="text-slate-500">Sisa Kuota</span>
+                    <p className="mt-0.5 font-mono font-semibold text-emerald-700 tabular-nums">
+                      {remaining} kursi
+                    </p>
+                  </div>
+                </div>
+              </div>
+            );
+          })
+        )}
+      </div>
+
+      {/* Delete Confirmation Modal */}
+      {deleteTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
+            <h2 className="font-display text-lg font-bold text-slate-900">Hapus Event Pelatihan?</h2>
+            <p className="mt-2 text-sm text-slate-600">
+              Event <strong>{deleteTarget.name}</strong> belum memiliki pendaftar dan akan dihapus
+              permanen dari database.
+            </p>
+            <div className="mt-6 flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => setDeleteTarget(null)}
+                className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => void handleConfirmDelete()}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
+              >
+                {deleting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                <span>Ya, Hapus Event</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Create / Edit 5-Tab Event Studio Modal */}
       {editing && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm">
           <form
             onSubmit={handleSave}
-            className="flex max-h-[92vh] w-full max-w-3xl flex-col rounded-2xl border border-slate-200 bg-white shadow-xl"
+            className="flex max-h-[92vh] w-full max-w-4xl flex-col rounded-2xl border border-slate-200 bg-white shadow-xl"
           >
             <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4">
               <div>
                 <h2 className="font-display text-lg font-bold text-slate-900">
-                  {editing.isNew ? 'Buat Pelatihan Baru' : `Edit Pelatihan · ${editing.program.id}`}
+                  {editing.isNew ? 'Buat Event Pelatihan Baru' : `Edit Event · ${editing.program.id}`}
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Halaman publik & formulir pendaftaran otomatis terbentuk dari data di bawah ini
+                  Halaman khusus (/event/{editing.program.slug || editing.program.id}) &amp; formulir pendaftaran otomatis terbentuk
                 </p>
               </div>
               <button
@@ -526,14 +1020,15 @@ export function AdminPrograms({ programs, onPreviewProgram }: AdminProgramsProps
               </button>
             </div>
 
-            {/* Segmented Editor Tabs */}
+            {/* 5-Tab Bar */}
             <div className="flex flex-wrap gap-1 border-b border-slate-200 bg-slate-50 px-6 py-2.5">
               {(
                 [
                   { id: 'info', label: '1. Info & Jadwal' },
-                  { id: 'hero', label: '2. Tampilan & Target' },
-                  { id: 'materi', label: `3. Materi (${editing.program.curriculum.length})` },
-                  { id: 'fasilitas', label: '4. Fasilitas' },
+                  { id: 'paket', label: `2. Paket & Harga (${(editing.program.packages || []).length})` },
+                  { id: 'mentor', label: '3. Mentor & Tampilan' },
+                  { id: 'materi', label: `4. Materi (${editing.program.curriculum.length})` },
+                  { id: 'fasilitas', label: '5. Fasilitas & SEO' },
                 ] as { id: EditorTab; label: string }[]
               ).map((t) => (
                 <button
@@ -551,8 +1046,8 @@ export function AdminPrograms({ programs, onPreviewProgram }: AdminProgramsProps
               ))}
             </div>
 
-            <div className="flex-1 overflow-y-auto px-6 py-5 space-y-4">
-              {/* TAB 1: INFO, JADWAL & BIAYA */}
+            <div className="flex-1 space-y-4 overflow-y-auto px-6 py-5">
+              {/* TAB 1: INFO & JADWAL */}
               {editorTab === 'info' && (
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div className="sm:col-span-2">
@@ -573,13 +1068,14 @@ export function AdminPrograms({ programs, onPreviewProgram }: AdminProgramsProps
                       className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                     />
                   </div>
+
                   <div className="sm:col-span-2">
                     <label className="block text-xs font-medium text-slate-700">
-                      Link Halaman Khusus (Slug URL)
+                      Link Halaman Event Khusus (Slug URL)
                     </label>
                     <div className="mt-1 flex items-center overflow-hidden rounded-lg border border-slate-300 bg-slate-50">
                       <span className="border-r border-slate-300 px-3 py-2 font-mono text-xs text-slate-500">
-                        /program/
+                        /event/
                       </span>
                       <input
                         type="text"
@@ -592,24 +1088,81 @@ export function AdminPrograms({ programs, onPreviewProgram }: AdminProgramsProps
                             program: { ...editing.program, slug: slugify(e.target.value) },
                           })
                         }
-                        placeholder="workshop-ai-guru-2026"
+                        placeholder="workshop-ai-guru-2027"
                         className="w-full bg-white px-3 py-2 font-mono text-xs text-slate-900 focus:outline-none"
                       />
                     </div>
                   </div>
+
                   <div>
-                    <label className="block text-xs font-medium text-slate-700">
-                      Kategori / Label Program
-                    </label>
+                    <label className="block text-xs font-medium text-slate-700">Kategori Pelatihan</label>
+                    <select
+                      value={editing.program.category || PROGRAM_CATEGORIES[0]}
+                      onChange={(e) => updateProgramField('category', e.target.value)}
+                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                    >
+                      {PROGRAM_CATEGORIES.map((cat) => (
+                        <option key={cat} value={cat}>
+                          {cat}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700">Jenis Event</label>
+                    <select
+                      value={editing.program.eventType || PROGRAM_EVENT_TYPES[0]}
+                      onChange={(e) => updateProgramField('eventType', e.target.value)}
+                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                    >
+                      {PROGRAM_EVENT_TYPES.map((t) => (
+                        <option key={t} value={t}>
+                          {t}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700">Format Pelaksanaan</label>
+                    <select
+                      value={editing.program.format || 'offline'}
+                      onChange={(e) => updateProgramField('format', e.target.value as ProgramFormat)}
+                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                    >
+                      <option value="offline">Tatap Muka (Offline)</option>
+                      <option value="online">Online Live</option>
+                      <option value="hybrid">Hybrid (Offline &amp; Online)</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700">Status Event</label>
+                    <select
+                      value={editing.program.status}
+                      onChange={(e) => updateProgramField('status', e.target.value as ProgramStatus)}
+                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                    >
+                      <option value="open">Pendaftaran Dibuka</option>
+                      <option value="upcoming">Segera Dibuka</option>
+                      <option value="closed">Pendaftaran Ditutup</option>
+                      <option value="archived">Diarsipkan (Sembunyikan)</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700">Label Batch / Eyebrow</label>
                     <input
                       type="text"
                       required
-                      placeholder="WORKSHOP AI GURU 2026"
+                      placeholder="WORKSHOP AI GURU 2027"
                       value={editing.program.batchLabel}
                       onChange={(e) => updateProgramField('batchLabel', e.target.value)}
                       className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                     />
                   </div>
+
                   <div>
                     <label className="block text-xs font-medium text-slate-700">Tanggal Tampil *</label>
                     <input
@@ -621,9 +1174,10 @@ export function AdminPrograms({ programs, onPreviewProgram }: AdminProgramsProps
                       className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                     />
                   </div>
+
                   <div>
                     <label className="block text-xs font-medium text-slate-700">
-                      Waktu Mulai (untuk Hitung Mundur, ISO WIB)
+                      Waktu Mulai (Hitung Mundur, ISO WIB)
                     </label>
                     <input
                       type="text"
@@ -633,6 +1187,20 @@ export function AdminPrograms({ programs, onPreviewProgram }: AdminProgramsProps
                       className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs"
                     />
                   </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700">
+                      Waktu Selesai (ISO WIB)
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={editing.program.endDateIso}
+                      onChange={(e) => updateProgramField('endDateIso', e.target.value)}
+                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs"
+                    />
+                  </div>
+
                   <div>
                     <label className="block text-xs font-medium text-slate-700">Durasi Pelatihan *</label>
                     <input
@@ -644,8 +1212,9 @@ export function AdminPrograms({ programs, onPreviewProgram }: AdminProgramsProps
                       className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                     />
                   </div>
-                  <div className="sm:col-span-2">
-                    <label className="block text-xs font-medium text-slate-700">Lokasi Pelatihan *</label>
+
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700">Lokasi / Media *</label>
                     <input
                       type="text"
                       required
@@ -655,27 +1224,7 @@ export function AdminPrograms({ programs, onPreviewProgram }: AdminProgramsProps
                       className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                     />
                   </div>
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700">Biaya Pelatihan (Rp)</label>
-                    <input
-                      type="number"
-                      min={0}
-                      required
-                      value={editing.program.price}
-                      onChange={(e) => {
-                        const price = Number(e.target.value);
-                        setEditing({
-                          ...editing,
-                          program: {
-                            ...editing.program,
-                            price,
-                            targetRevenue: price * editing.program.quota,
-                          },
-                        });
-                      }}
-                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm"
-                    />
-                  </div>
+
                   <div>
                     <label className="block text-xs font-medium text-slate-700">Kuota Peserta</label>
                     <input
@@ -683,20 +1232,11 @@ export function AdminPrograms({ programs, onPreviewProgram }: AdminProgramsProps
                       min={1}
                       required
                       value={editing.program.quota}
-                      onChange={(e) => {
-                        const quota = Number(e.target.value);
-                        setEditing({
-                          ...editing,
-                          program: {
-                            ...editing.program,
-                            quota,
-                            targetRevenue: editing.program.price * quota,
-                          },
-                        });
-                      }}
+                      onChange={(e) => updateProgramField('quota', Math.max(1, Number(e.target.value)))}
                       className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm"
                     />
                   </div>
+
                   <div>
                     <label className="block text-xs font-medium text-slate-700">
                       Masa Reservasi Kursi (Jam)
@@ -711,6 +1251,7 @@ export function AdminPrograms({ programs, onPreviewProgram }: AdminProgramsProps
                       className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm"
                     />
                   </div>
+
                   <div>
                     <label className="block text-xs font-medium text-slate-700">
                       Jumlah Materi / Proyek
@@ -724,6 +1265,20 @@ export function AdminPrograms({ programs, onPreviewProgram }: AdminProgramsProps
                       className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm"
                     />
                   </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700">
+                      Link Grup WhatsApp Khusus Event (Opsional)
+                    </label>
+                    <input
+                      type="url"
+                      placeholder="https://chat.whatsapp.com/... (kosongkan untuk default SAKITA)"
+                      value={editing.program.whatsappGroupUrl || ''}
+                      onChange={(e) => updateProgramField('whatsappGroupUrl', e.target.value)}
+                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                    />
+                  </div>
+
                   <div className="sm:col-span-2">
                     <label className="block text-xs font-medium text-slate-700">Deskripsi Pelatihan *</label>
                     <textarea
@@ -735,6 +1290,7 @@ export function AdminPrograms({ programs, onPreviewProgram }: AdminProgramsProps
                       className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                     />
                   </div>
+
                   <div className="sm:col-span-2">
                     <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700">
                       <input
@@ -743,21 +1299,300 @@ export function AdminPrograms({ programs, onPreviewProgram }: AdminProgramsProps
                         onChange={(e) => updateProgramField('isFeatured', e.target.checked)}
                         className="h-4 w-4 rounded accent-slate-900"
                       />
-                      <span>Jadikan Program Utama (tampil pertama di halaman beranda)</span>
+                      <span>Jadikan Program Utama (tampil sebagai program unggulan di halaman beranda)</span>
                     </label>
                   </div>
                 </div>
               )}
 
-              {/* TAB 2: TAMPILAN HERO & TARGET PESERTA */}
-              {editorTab === 'hero' && (
+              {/* TAB 2: PAKET & HARGA */}
+              {editorTab === 'paket' && (
                 <div className="space-y-5">
                   <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-800">
+                          Harga Dasar / Tunggal (Rp)
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          value={editing.program.price}
+                          onChange={(e) => updateProgramField('price', Math.max(0, Number(e.target.value)))}
+                          className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-sm"
+                        />
+                        <p className="mt-1 text-[11px] text-slate-500">
+                          Dipakai jika daftar paket khusus di bawah dikosongkan (isi 0 untuk event gratis).
+                        </p>
+                      </div>
+                      <div className="flex flex-col justify-end gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={handleLoadSakitaPackages}
+                            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                          >
+                            <Package className="h-3.5 w-3.5" />
+                            <span>Muat Paket Hemat &amp; Premium SAKITA</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleAddPackage}
+                            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-slate-900 px-3 text-xs font-semibold text-white hover:bg-slate-800"
+                          >
+                            <Plus className="h-3.5 w-3.5" />
+                            <span>Tambah Paket</span>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {(editing.program.packages || []).length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-slate-300 p-6 text-center text-xs text-slate-500">
+                      {editing.program.id === DEFAULT_PROGRAM.id
+                        ? 'Bootcamp utama otomatis menggunakan Paket Hemat (Rp1.950.000) & Paket Premium (Rp2.700.000). Klik "Muat Paket Hemat & Premium SAKITA" jika ingin menyesuaikan detailnya.'
+                        : 'Belum ada paket khusus. Event ini otomatis tampil dengan 1 Paket Reguler memakai Harga Dasar di atas.'}
+                    </div>
+                  ) : (
+                    <div className="space-y-4">
+                      {(editing.program.packages || []).map((pkg, idx) => (
+                        <div
+                          key={`pkg-${idx}`}
+                          className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-mono text-xs font-bold text-indigo-600">
+                              Paket #{idx + 1} · {pkg.code}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleRemovePackage(idx)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 py-1 text-xs font-medium text-rose-600 hover:bg-rose-50"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                              <span>Hapus Paket</span>
+                            </button>
+                          </div>
+
+                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                            <div>
+                              <label className="block text-[11px] font-medium text-slate-600">
+                                Nama Paket *
+                              </label>
+                              <input
+                                type="text"
+                                value={pkg.name}
+                                onChange={(e) => handleUpdatePackage(idx, 'name', e.target.value)}
+                                placeholder="Contoh: Paket Reguler / VIP"
+                                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[11px] font-medium text-slate-600">
+                                Kode Paket (slug unik)
+                              </label>
+                              <input
+                                type="text"
+                                value={pkg.code}
+                                onChange={(e) =>
+                                  handleUpdatePackage(idx, 'code', slugifyPackageCode(e.target.value))
+                                }
+                                placeholder="paket_reguler"
+                                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[11px] font-medium text-slate-600">
+                                Harga (Rp)
+                              </label>
+                              <input
+                                type="number"
+                                min={0}
+                                value={pkg.price}
+                                onChange={(e) =>
+                                  handleUpdatePackage(idx, 'price', Math.max(0, Number(e.target.value)))
+                                }
+                                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[11px] font-medium text-slate-600">
+                                Label Highlight
+                              </label>
+                              <input
+                                type="text"
+                                value={pkg.highlightLabel}
+                                onChange={(e) => handleUpdatePackage(idx, 'highlightLabel', e.target.value)}
+                                placeholder="Contoh: Hemat Rp500.000 / Rekomendasi"
+                                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[11px] font-medium text-slate-600">
+                                Keterangan Singkat Akomodasi / Akses
+                              </label>
+                              <input
+                                type="text"
+                                value={pkg.lodgingShortLabel}
+                                onChange={(e) =>
+                                  handleUpdatePackage(idx, 'lodgingShortLabel', e.target.value)
+                                }
+                                placeholder="Tanpa penginapan / Online Live"
+                                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[11px] font-medium text-slate-600">
+                                Warna Aksen Kartu
+                              </label>
+                              <select
+                                value={pkg.accent}
+                                onChange={(e) =>
+                                  handleUpdatePackage(idx, 'accent', e.target.value as 'cyan' | 'gold')
+                                }
+                                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
+                              >
+                                <option value="cyan">Cyan (Standar SAKITA)</option>
+                                <option value="gold">Gold (Premium / Unggulan)</option>
+                              </select>
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                            <div>
+                              <label className="block text-[11px] font-medium text-slate-600">
+                                Label Tombol CTA
+                              </label>
+                              <input
+                                type="text"
+                                value={pkg.ctaLabel}
+                                onChange={(e) => handleUpdatePackage(idx, 'ctaLabel', e.target.value)}
+                                placeholder="Pilih Paket Ini"
+                                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
+                              />
+                            </div>
+                            <div className="flex items-end pb-1">
+                              <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700">
+                                <input
+                                  type="checkbox"
+                                  checked={pkg.includesLodging}
+                                  onChange={(e) =>
+                                    handleUpdatePackage(idx, 'includesLodging', e.target.checked)
+                                  }
+                                  className="h-4 w-4 rounded accent-slate-900"
+                                />
+                                <span>Termasuk fasilitas penginapan hotel</span>
+                              </label>
+                            </div>
+                          </div>
+
+                          <div>
+                            <label className="block text-[11px] font-medium text-slate-600">
+                              Detail Fasilitas Paket (satu baris per poin)
+                            </label>
+                            <textarea
+                              rows={3}
+                              value={(pkg.confirmedFacilities || []).join('\n')}
+                              onChange={(e) =>
+                                handleUpdatePackage(
+                                  idx,
+                                  'confirmedFacilities',
+                                  e.target.value.split('\n'),
+                                )
+                              }
+                              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* TAB 3: MENTOR & TAMPILAN */}
+              {editorTab === 'mentor' && (
+                <div className="space-y-5">
+                  {/* Mentor Assignment */}
+                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-semibold text-slate-900">
+                          Penugasan Mentor untuk Event Ini
+                        </p>
+                        <p className="mt-0.5 text-xs text-slate-500">
+                          Pilih mentor yang mengajar pada event ini. Jika tidak ada yang dicentang,
+                          halaman event otomatis menampilkan seluruh mentor SAKITA yang berstatus Publik.
+                        </p>
+                      </div>
+                      {(editing.program.mentorIds || []).length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => updateProgramField('mentorIds', [])}
+                          className="text-xs font-semibold text-indigo-600 hover:underline"
+                        >
+                          Reset ke Semua Mentor Aktif
+                        </button>
+                      )}
+                    </div>
+
+                    {trainers.length === 0 ? (
+                      <p className="mt-3 text-xs text-slate-500">
+                        Belum ada daftar mentor dimuat. Tambahkan mentor melalui menu Manajemen Mentor.
+                      </p>
+                    ) : (
+                      <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                        {trainers.map((mentor) => {
+                          const selected = (editing.program.mentorIds || []).includes(mentor.id);
+                          return (
+                            <label
+                              key={mentor.id}
+                              className={`flex cursor-pointer items-center gap-3 rounded-xl border p-3 transition-colors ${
+                                selected
+                                  ? 'border-slate-900 bg-white ring-1 ring-slate-900'
+                                  : 'border-slate-200 bg-white hover:bg-slate-50'
+                              }`}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={selected}
+                                onChange={() => handleToggleMentor(mentor.id)}
+                                className="h-4 w-4 rounded accent-slate-900"
+                              />
+                              <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-slate-900 text-xs font-bold text-cyan-300">
+                                {mentor.photoUrl ? (
+                                  <ResolvedAssetImage
+                                    src={mentor.photoUrl}
+                                    alt={mentor.fullName}
+                                    className="h-full w-full object-cover object-top"
+                                  />
+                                ) : (
+                                  <span>{getMentorInitials(mentor.fullName)}</span>
+                                )}
+                              </div>
+                              <div className="min-w-0 flex-1">
+                                <p className="truncate text-xs font-bold text-slate-900">
+                                  {mentor.fullName}
+                                </p>
+                                <p className="truncate text-[11px] text-slate-500">
+                                  {mentor.titlePrimary} · {mentor.isPublished ? 'Publik' : 'Draft'}
+                                </p>
+                              </div>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Banner Upload */}
+                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
                     <p className="text-xs font-semibold text-slate-800">
-                      Poster / Banner Khusus Pelatihan (Opsional)
+                      Poster / Banner Khusus Event (Opsional)
                     </p>
                     <p className="mt-0.5 text-xs text-slate-500">
-                      Jika dikosongkan, halaman pelatihan otomatis menampilkan pratinjau visual SAKITA yang rapi.
+                      Jika dikosongkan, halaman event otomatis menampilkan pratinjau visual SAKITA yang rapi.
                     </p>
                     <div className="mt-3 flex flex-wrap items-center gap-3">
                       <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100">
@@ -795,6 +1630,7 @@ export function AdminPrograms({ programs, onPreviewProgram }: AdminProgramsProps
                     )}
                   </div>
 
+                  {/* Headline & Subheadline */}
                   <div className="grid grid-cols-1 gap-4">
                     <div>
                       <label className="block text-xs font-medium text-slate-700">
@@ -822,6 +1658,7 @@ export function AdminPrograms({ programs, onPreviewProgram }: AdminProgramsProps
                     </div>
                   </div>
 
+                  {/* Target Audience */}
                   <div className="border-t border-slate-200 pt-4">
                     <div className="flex items-center justify-between gap-3">
                       <div>
@@ -879,148 +1716,287 @@ export function AdminPrograms({ programs, onPreviewProgram }: AdminProgramsProps
                 </div>
               )}
 
-              {/* TAB 3: MATERI / KURIKULUM KHUSUS PELATIHAN */}
+              {/* TAB 4: MATERI & JADWAL HARIAN */}
               {editorTab === 'materi' && (
-                <div className="space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-xs text-slate-600">
-                      Setiap materi yang ditambahkan di sini otomatis tampil dalam kartu rapi di halaman pelatihan ini.
-                    </p>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setEditing({
-                            ...editing,
-                            program: {
-                              ...editing.program,
-                              curriculum: INITIAL_PROJECTS.map((item) => ({ ...item })),
-                              projectCount: INITIAL_PROJECTS.length,
-                            },
-                          })
-                        }
-                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-300 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                      >
-                        <span>Muat Template 10 Proyek</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleAddCurriculumItem}
-                        className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-slate-900 px-3 text-xs font-semibold text-white hover:bg-slate-800"
-                      >
-                        <Plus className="h-3.5 w-3.5" />
-                        <span>Tambah Materi</span>
-                      </button>
+                <div className="space-y-6">
+                  {/* Curriculum Section */}
+                  <div className="space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-semibold text-slate-900">
+                          Daftar Materi / Proyek Praktik
+                        </p>
+                        <p className="text-xs text-slate-500">
+                          Setiap materi otomatis tampil dalam kartu rapi pada halaman event ini.
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEditing({
+                              ...editing,
+                              program: {
+                                ...editing.program,
+                                curriculum: INITIAL_PROJECTS.map((item) => ({ ...item })),
+                                projectCount: INITIAL_PROJECTS.length,
+                              },
+                            })
+                          }
+                          className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-300 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                        >
+                          <span>Muat Template 10 Proyek</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleAddCurriculumItem}
+                          className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-slate-900 px-3 text-xs font-semibold text-white hover:bg-slate-800"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          <span>Tambah Materi</span>
+                        </button>
+                      </div>
                     </div>
+
+                    {editing.program.curriculum.length === 0 ? (
+                      <div className="rounded-xl border border-dashed border-slate-300 p-6 text-center text-xs text-slate-500">
+                        Belum ada materi khusus. Jika dikosongkan, halaman otomatis menampilkan daftar materi default SAKITA.
+                      </div>
+                    ) : (
+                      <div className="space-y-3">
+                        {editing.program.curriculum.map((item, idx) => (
+                          <div
+                            key={`curr-${idx}`}
+                            className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/80 p-4"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="font-mono text-xs font-bold text-indigo-600">
+                                Materi #{String(idx + 1).padStart(2, '0')}
+                              </span>
+                              <div className="flex items-center gap-2">
+                                <select
+                                  value={item.icon || 'LayoutDashboard'}
+                                  onChange={(e) => handleUpdateCurriculumItem(idx, 'icon', e.target.value)}
+                                  className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs"
+                                >
+                                  {ICON_OPTIONS.map((opt) => (
+                                    <option key={opt.value} value={opt.value}>
+                                      Ikon: {opt.label}
+                                    </option>
+                                  ))}
+                                </select>
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveCurriculumItem(idx)}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-white px-2.5 py-1 text-xs font-medium text-red-600 hover:bg-red-50"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                  <span>Hapus</span>
+                                </button>
+                              </div>
+                            </div>
+                            <input
+                              type="text"
+                              placeholder="Judul Materi / Proyek Praktik"
+                              value={item.title}
+                              onChange={(e) => handleUpdateCurriculumItem(idx, 'title', e.target.value)}
+                              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold"
+                            />
+                            <textarea
+                              rows={2}
+                              placeholder="Penjelasan materi atau proyek yang dipraktikkan"
+                              value={item.description}
+                              onChange={(e) => handleUpdateCurriculumItem(idx, 'description', e.target.value)}
+                              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+                            />
+                            <input
+                              type="text"
+                              placeholder="Manfaat nyata yang diperoleh peserta"
+                              value={item.benefit}
+                              onChange={(e) => handleUpdateCurriculumItem(idx, 'benefit', e.target.value)}
+                              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
 
-                  {editing.program.curriculum.length === 0 ? (
-                    <div className="rounded-xl border border-dashed border-slate-300 p-6 text-center text-xs text-slate-500">
-                      Belum ada materi khusus. Jika dikosongkan, halaman otomatis menampilkan daftar materi default SAKITA.
+                  {/* Day-by-day Schedule Section */}
+                  <div className="space-y-3 border-t border-slate-200 pt-5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-semibold text-slate-900">
+                          Alur Jadwal Harian (Opsional)
+                        </p>
+                        <p className="text-xs text-slate-500">
+                          Tambahkan pembagian sesi per hari (Hari 1, Hari 2, dst.). Jika kosong, bagian ini otomatis mengikuti jadwal default.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleAddDaySchedule}
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-300 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        <span>Tambah Hari</span>
+                      </button>
                     </div>
-                  ) : (
-                    <div className="space-y-3">
-                      {editing.program.curriculum.map((item, idx) => (
-                        <div
-                          key={`curr-${idx}`}
-                          className="rounded-xl border border-slate-200 bg-slate-50/80 p-4 space-y-2.5"
-                        >
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="font-mono text-xs font-bold text-indigo-600">
-                              Materi #{String(idx + 1).padStart(2, '0')}
-                            </span>
-                            <div className="flex items-center gap-2">
-                              <select
-                                value={item.icon || 'LayoutDashboard'}
-                                onChange={(e) => handleUpdateCurriculumItem(idx, 'icon', e.target.value)}
-                                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs"
-                              >
-                                {ICON_OPTIONS.map((opt) => (
-                                  <option key={opt.value} value={opt.value}>
-                                    Ikon: {opt.label}
-                                  </option>
-                                ))}
-                              </select>
+
+                    {(editing.program.daySchedules || []).length > 0 && (
+                      <div className="space-y-3">
+                        {(editing.program.daySchedules || []).map((day, idx) => (
+                          <div
+                            key={`day-${idx}`}
+                            className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/80 p-4"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-mono text-xs font-bold text-slate-700">
+                                Sesi #{idx + 1}
+                              </span>
                               <button
                                 type="button"
-                                onClick={() => handleRemoveCurriculumItem(idx)}
-                                className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-white px-2.5 py-1 text-xs font-medium text-red-600 hover:bg-red-50"
+                                onClick={() => handleRemoveDaySchedule(idx)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 py-1 text-xs font-medium text-rose-600 hover:bg-rose-50"
                               >
                                 <Trash2 className="h-3.5 w-3.5" />
                                 <span>Hapus</span>
                               </button>
                             </div>
+                            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                              <input
+                                type="text"
+                                placeholder="Label Hari (misal: Hari 1)"
+                                value={day.dayLabel}
+                                onChange={(e) => handleUpdateDaySchedule(idx, 'dayLabel', e.target.value)}
+                                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold"
+                              />
+                              <input
+                                type="text"
+                                placeholder="Tanggal / Jam (misal: 15 Jan · 08.00–16.00)"
+                                value={day.dateNote}
+                                onChange={(e) => handleUpdateDaySchedule(idx, 'dateNote', e.target.value)}
+                                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
+                              />
+                              <input
+                                type="text"
+                                placeholder="Judul Fokus Hari Ini"
+                                value={day.focusTitle}
+                                onChange={(e) => handleUpdateDaySchedule(idx, 'focusTitle', e.target.value)}
+                                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold"
+                              />
+                            </div>
+                            <textarea
+                              rows={2}
+                              placeholder="Ringkasan aktivitas & target hasil hari ini..."
+                              value={day.summary}
+                              onChange={(e) => handleUpdateDaySchedule(idx, 'summary', e.target.value)}
+                              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
+                            />
+                            <textarea
+                              rows={2}
+                              placeholder="Poin sorotan / sub-materi (opsional, 1 poin per baris)"
+                              value={(day.highlights || []).join('\n')}
+                              onChange={(e) =>
+                                handleUpdateDaySchedule(idx, 'highlights', e.target.value.split('\n'))
+                              }
+                              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
+                            />
                           </div>
-                          <input
-                            type="text"
-                            placeholder="Judul Materi / Proyek Praktik"
-                            value={item.title}
-                            onChange={(e) => handleUpdateCurriculumItem(idx, 'title', e.target.value)}
-                            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold"
-                          />
-                          <textarea
-                            rows={2}
-                            placeholder="Penjelasan materi atau proyek yang dipraktikkan"
-                            value={item.description}
-                            onChange={(e) => handleUpdateCurriculumItem(idx, 'description', e.target.value)}
-                            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
-                          />
-                          <input
-                            type="text"
-                            placeholder="Manfaat utama bagi peserta / lembaga"
-                            value={item.benefit}
-                            onChange={(e) => handleUpdateCurriculumItem(idx, 'benefit', e.target.value)}
-                            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
-                          />
-                        </div>
-                      ))}
-                    </div>
-                  )}
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
               )}
 
-              {/* TAB 4: FASILITAS */}
+              {/* TAB 5: FASILITAS & SEO */}
               {editorTab === 'fasilitas' && (
-                <div className="space-y-3">
-                  <label className="block text-xs font-medium text-slate-700">
-                    Daftar Fasilitas yang Didapat Peserta (tulis 1 fasilitas per baris)
-                  </label>
-                  <textarea
-                    rows={8}
-                    value={facilitiesText}
-                    onChange={(e) => setFacilitiesText(e.target.value)}
-                    placeholder={'Modul pelatihan lengkap\nSertifikat resmi SAKITA\nPendampingan praktik langsung\nAkses Komunitas Sekolah AI Kita'}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm leading-relaxed"
-                  />
-                  <p className="text-xs text-slate-500">
-                    Total fasilitas terdeteksi:{' '}
-                    <strong className="text-slate-800">
-                      {facilitiesText.split('\n').filter((l) => l.trim()).length} poin
-                    </strong>{' '}
-                    (maks. 30 poin).
-                  </p>
+                <div className="space-y-5">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-800">
+                      Fasilitas Umum Peserta (satu baris per fasilitas)
+                    </label>
+                    <textarea
+                      rows={7}
+                      value={facilitiesText}
+                      onChange={(e) => setFacilitiesText(e.target.value)}
+                      placeholder="Sertifikat Pelatihan Resmi&#10;Modul Praktik Terstruktur&#10;Pendampingan Langsung Praktisi AI"
+                      className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                    />
+                  </div>
+
+                  <div className="space-y-4 border-t border-slate-200 pt-4">
+                    <div className="flex items-center gap-2 text-xs font-semibold text-slate-900">
+                      <Globe className="h-4 w-4 text-indigo-600" />
+                      <span>SEO &amp; Pratinjau Tautan Halaman Event</span>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700">
+                        SEO Title (Opsional)
+                      </label>
+                      <input
+                        type="text"
+                        placeholder={`${editing.program.name || 'Nama Event'} — Sekolah AI Kita (SAKITA)`}
+                        value={editing.program.seoTitle || ''}
+                        onChange={(e) => updateProgramField('seoTitle', e.target.value)}
+                        className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700">
+                        SEO Meta Description (Opsional)
+                      </label>
+                      <textarea
+                        rows={2}
+                        placeholder="Ringkasan singkat event untuk tampilan Google & link preview WhatsApp..."
+                        value={editing.program.seoDescription || ''}
+                        onChange={(e) => updateProgramField('seoDescription', e.target.value)}
+                        className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                      />
+                    </div>
+
+                    <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs">
+                      <p className="font-semibold text-slate-800">Tautan Otomatis Event Ini:</p>
+                      <p className="mt-1 font-mono text-indigo-700">
+                        {window.location.origin}/event/{editing.program.slug || editing.program.id}
+                      </p>
+                      <p className="mt-1 font-mono text-slate-600">
+                        {window.location.origin}/daftar?program={editing.program.id}
+                      </p>
+                    </div>
+                  </div>
                 </div>
               )}
             </div>
 
-            <div className="flex items-center justify-between gap-2 border-t border-slate-200 px-6 py-4">
-              <span className="font-mono text-[11px] text-slate-500 truncate">
-                URL: /program/{editing.program.slug || editing.program.id}
-              </span>
-              <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center justify-between gap-3 border-t border-slate-200 px-6 py-4">
+              <p className="text-[11px] text-slate-500">
+                Perubahan langsung aktif di katalog publik &amp; formulir pendaftaran SAKITA.
+              </p>
+              <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setEditing(null)}
-                  className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700"
+                  className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
                   disabled={saving}
-                  className="rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
                 >
-                  {saving ? 'Menyimpan...' : editing.isNew ? 'Publikasikan Pelatihan' : 'Simpan Perubahan'}
+                  {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                  <span>
+                    {saving
+                      ? 'Menyimpan...'
+                      : editing.isNew
+                        ? 'Publikasikan Event'
+                        : 'Simpan Perubahan'}
+                  </span>
                 </button>
               </div>
             </div>

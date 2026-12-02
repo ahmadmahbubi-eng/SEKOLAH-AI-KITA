@@ -58,15 +58,31 @@ export function AdminParticipants({ programs, registrations }: AdminParticipants
   const [savingEdit, setSavingEdit] = useState(false);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
 
+  const packageOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    map.set('paket_hemat', 'Paket Hemat');
+    map.set('paket_premium', 'Paket Premium');
+    for (const p of programs) {
+      for (const pkg of p.packages || []) {
+        if (pkg.code && !map.has(pkg.code)) {
+          map.set(pkg.code, pkg.name);
+        }
+      }
+    }
+    for (const r of registrations) {
+      if (r.packageCode && !map.has(r.packageCode)) {
+        map.set(r.packageCode, r.packageName || r.packageCode);
+      }
+    }
+    return Array.from(map.entries()).map(([code, label]) => ({ code, label }));
+  }, [programs, registrations]);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     const list = registrations.filter((r) => {
       if (programFilter !== 'all' && r.programId !== programFilter) return false;
       if (packageFilter === 'legacy' && r.packageCode) return false;
-      if (
-        (packageFilter === 'paket_hemat' || packageFilter === 'paket_premium') &&
-        r.packageCode !== packageFilter
-      ) {
+      if (packageFilter !== 'all' && packageFilter !== 'legacy' && r.packageCode !== packageFilter) {
         return false;
       }
       if (statusFilter !== 'all' && r.paymentStatus !== statusFilter) return false;
@@ -298,8 +314,11 @@ export function AdminParticipants({ programs, registrations }: AdminParticipants
           className="h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-700 sm:col-span-2 focus:border-slate-900 focus:outline-none"
         >
           <option value="all">Semua Paket</option>
-          <option value="paket_hemat">Paket Hemat</option>
-          <option value="paket_premium">Paket Premium</option>
+          {packageOptions.map((opt) => (
+            <option key={opt.code} value={opt.code}>
+              {opt.label}
+            </option>
+          ))}
           <option value="legacy">Data Lama</option>
         </select>
         <select

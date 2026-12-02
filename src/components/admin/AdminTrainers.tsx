@@ -21,10 +21,10 @@ import { getToolBrandVisual, ToolBrandLogo } from '../landing/ToolBrandLogo';
 import { TrainerProfileSection } from '../landing/TrainerProfileSection';
 import { useToast } from '../../context/ToastContext';
 import {
+  BLANK_TRAINER_BASE,
   DEFAULT_PRIMARY_TRAINER,
   DEFAULT_PROGRAM,
-  DEFAULT_TRAINER_SECTION_ORDER,
-  DEFAULT_TRAINER_SECTION_VISIBILITY,
+  DEFAULT_TRAINERS,
   OFFICIAL_PRIMARY_TRAINER_PHOTO,
 } from '../../lib/defaults';
 import {
@@ -100,52 +100,19 @@ const SECTION_LABELS: Record<TrainerSectionKey, { title: string; desc: string }>
 function createBlankTrainer(nextOrder: number): TrainerProfile {
   const suffix = Math.random().toString(36).slice(2, 6);
   return {
-    id: `pemateri-${suffix}`,
+    ...BLANK_TRAINER_BASE,
+    id: `mentor-${suffix}`,
     isPrimary: false,
     isPublished: false,
     displayOrder: nextOrder,
-    eyebrow: 'MEET YOUR TRAINER',
-    sectionSubtitle: 'Kenali Pemateri SAKITA',
-    roleBadge: 'TRAINER SAKITA',
-    fullName: '',
-    titlePrimary: 'AI Practitioner & Trainer',
-    titleSecondary: 'Tim Pengajar Sekolah AI Kita (SAKITA)',
-    pillarsLabel: 'Education • Technology • Innovation',
-    photoUrl: '',
-    headline: '',
-    subheadline: '',
-    bio: '',
-    expertiseTitle: 'Areas of Expertise',
-    expertiseSubtitle: 'Kompetensi dan Bidang Keahlian',
-    expertise: [
-      {
-        id: `exp-${suffix}-1`,
-        icon: 'Cpu',
-        title: 'Artificial Intelligence & Generative AI',
-        description: 'Pemanfaatan kecerdasan buatan untuk produktivitas dan inovasi.',
-      },
-    ],
-    backgroundTitle: 'Professional Background',
-    backgroundSubtitle: 'Riwayat Aktivitas & Peran Profesional',
-    background: ['Pemateri Sekolah AI Kita (SAKITA)'],
-    toolsTitle: 'Powered by Modern AI Technologies',
-    toolsDisclaimer: DEFAULT_PRIMARY_TRAINER.toolsDisclaimer,
-    tools: ['ChatGPT', 'Google Gemini', 'Google AI Studio'],
-    portfolioTitle: 'From Knowledge to Real Innovation',
-    portfolioSubtitle: 'Bukan Sekadar Teori, tetapi Karya Nyata.',
+    expertise: [],
+    background: [],
+    tools: [],
     portfolio: [],
-    whyLearnTitle: 'Belajar dari Praktisi yang Memahami Kebutuhan Anda',
-    whyLearnPoints: [...DEFAULT_PRIMARY_TRAINER.whyLearnPoints],
-    whyLearnNarrative: DEFAULT_PRIMARY_TRAINER.whyLearnNarrative,
-    personalStatement: '',
-    personalStatementAuthor: '',
-    sloganLines: [...DEFAULT_PRIMARY_TRAINER.sloganLines],
-    sloganEnglish: DEFAULT_PRIMARY_TRAINER.sloganEnglish,
-    ctaHeadline: DEFAULT_PRIMARY_TRAINER.ctaHeadline,
-    ctaSubheadline: DEFAULT_PRIMARY_TRAINER.ctaSubheadline,
-    ctaButtonLabel: DEFAULT_PRIMARY_TRAINER.ctaButtonLabel,
-    sectionVisibility: { ...DEFAULT_TRAINER_SECTION_VISIBILITY },
-    sectionOrder: [...DEFAULT_TRAINER_SECTION_ORDER],
+    whyLearnPoints: [],
+    sloganLines: [],
+    sectionVisibility: { ...BLANK_TRAINER_BASE.sectionVisibility },
+    sectionOrder: [...BLANK_TRAINER_BASE.sectionOrder],
   };
 }
 
@@ -185,7 +152,7 @@ function formatTrainerError(err: unknown, fallback: string): string {
 
 export function AdminTrainers({ trainers, activeProgram }: AdminTrainersProps) {
   const { toast } = useToast();
-  const effectiveList = trainers.length > 0 ? trainers : [DEFAULT_PRIMARY_TRAINER];
+  const effectiveList = trainers.length > 0 ? trainers : DEFAULT_TRAINERS;
 
   const [selectedId, setSelectedId] = useState<string>(effectiveList[0].id);
   const [isCreatingNew, setIsCreatingNew] = useState(false);
@@ -237,7 +204,7 @@ export function AdminTrainers({ trainers, activeProgram }: AdminTrainersProps) {
 
   const handleSave = async () => {
     if (draft.fullName.trim().length < 2) {
-      toast('error', 'Nama pemateri wajib diisi', 'Masukkan nama lengkap beserta gelar pemateri.');
+      toast('error', 'Nama mentor wajib diisi', 'Masukkan nama lengkap beserta gelar mentor.');
       setActiveTab('identitas');
       return;
     }
@@ -251,13 +218,13 @@ export function AdminTrainers({ trainers, activeProgram }: AdminTrainersProps) {
       setIsDirty(false);
       toast(
         'success',
-        'Profil Pemateri Tersimpan',
+        'Profil Mentor Tersimpan',
         `Perubahan untuk ${draft.fullName} telah disimpan permanen ke database.`,
       );
     } catch (err) {
       const msg = formatTrainerError(err, 'Terjadi kesalahan saat menyimpan ke Firestore.');
       setActionError(msg);
-      toast('error', 'Gagal Menyimpan Profil Pemateri', msg);
+      toast('error', 'Gagal Menyimpan Profil Mentor', msg);
     } finally {
       setSaving(false);
     }
@@ -390,11 +357,11 @@ export function AdminTrainers({ trainers, activeProgram }: AdminTrainersProps) {
       <div className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 sm:flex-row sm:items-center">
         <div>
           <h1 className="font-display text-xl font-bold text-slate-900">
-            Manajemen Pemateri SAKITA
+            Manajemen Mentor SAKITA
           </h1>
           <p className="mt-1 text-xs text-slate-500">
-            Kelola foto asli pemateri, biodata, kompetensi, riwayat profesional, tools, portofolio
-            karya nyata, visibilitas subsection, hingga penambahan pemateri baru.
+            Kelola tim mentor SAKITA, foto asli, jabatan, profesi, biodata, kompetensi, portofolio
+            karya nyata, urutan tampil, hingga penambahan mentor baru tanpa batas.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
@@ -453,13 +420,13 @@ export function AdminTrainers({ trainers, activeProgram }: AdminTrainersProps) {
                   }`}
                 >
                   {t.isPrimary && <Star className="h-3.5 w-3.5 text-amber-400" />}
-                  <span>{t.fullName || 'Pemateri Baru'}</span>
+                  <span>{t.fullName || 'Mentor Baru'}</span>
                   <span
                     className={`text-[10px] font-medium ${
                       active ? 'text-slate-300' : t.isPublished ? 'text-emerald-600' : 'text-amber-600'
                     }`}
                   >
-                    · {t.isPublished ? 'Publik' : 'Draft'}
+                    · #{t.displayOrder} · {t.isPublished ? 'Publik' : 'Draft'}
                   </span>
                 </button>
               );
@@ -467,17 +434,17 @@ export function AdminTrainers({ trainers, activeProgram }: AdminTrainersProps) {
             {isCreatingNew && (
               <span className="inline-flex items-center gap-1.5 rounded-xl border border-blue-600 bg-blue-50 px-3.5 py-2 text-xs font-semibold text-blue-700">
                 <Award className="h-3.5 w-3.5" />
-                <span>Draft Pemateri Baru</span>
+                <span>Draft Mentor Baru</span>
               </span>
             )}
           </div>
           <button
             type="button"
             onClick={handleCreateNew}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap"
           >
             <Plus className="h-3.5 w-3.5" />
-            <span>Tambah Pemateri Baru</span>
+            <span>Tambah Mentor Baru</span>
           </button>
         </div>
       </div>
@@ -487,7 +454,7 @@ export function AdminTrainers({ trainers, activeProgram }: AdminTrainersProps) {
         <div className="overflow-hidden rounded-2xl border border-slate-800 bg-[#07152D] shadow-xl">
           <div className="flex items-center justify-between border-b border-white/10 bg-[#040D1E] px-5 py-3 text-xs text-slate-300">
             <span className="font-semibold text-white">
-              Pratinjau Langsung Tampilan Landing Page (Belum Dipublikasikan hingga Anda Klik Simpan)
+              Pratinjau Langsung Grid Multi-Mentor di Landing Page (Belum Dipublikasikan hingga Klik Simpan)
             </span>
             <button
               type="button"
@@ -499,7 +466,10 @@ export function AdminTrainers({ trainers, activeProgram }: AdminTrainersProps) {
             </button>
           </div>
           <TrainerProfileSection
-            trainers={[draft]}
+            trainers={[
+              ...effectiveList.filter((t) => t.isPublished && t.id !== draft.id),
+              draft,
+            ].sort((a, b) => (a.displayOrder ?? 99) - (b.displayOrder ?? 99))}
             activeProgram={previewProgram}
             moduleCount={previewModuleCount}
             onRegister={() =>

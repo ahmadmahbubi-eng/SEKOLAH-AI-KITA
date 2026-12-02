@@ -83,6 +83,8 @@ service cloud.firestore {
           'registrationSeq', 'reservationHours', 'projectCount', 'targetRevenue',
           'status', 'isFeatured', 'facilities', 'curriculum',
           'bannerUrl', 'headline', 'subheadline', 'targetAudience',
+          'category', 'format', 'eventType', 'mentorIds', 'packages',
+          'daySchedules', 'whatsappGroupUrl', 'seoTitle', 'seoDescription',
           'createdAt', 'updatedAt'
         ])
         && isValidId(data.id)
@@ -104,7 +106,7 @@ service cloud.firestore {
         && data.reservationHours is number && data.reservationHours >= 1 && data.reservationHours <= 720
         && data.projectCount is number && data.projectCount >= 1 && data.projectCount <= 100
         && data.targetRevenue is number && data.targetRevenue >= 0
-        && data.status in ['open', 'closed', 'archived']
+        && data.status in ['open', 'upcoming', 'closed', 'archived']
         && data.isFeatured is bool
         && data.facilities is list && data.facilities.size() <= 30
         && (data.facilities.size() == 0 || data.facilities[0] is string)
@@ -114,23 +116,47 @@ service cloud.firestore {
         && (!('headline' in data) || isValidString(data.headline, 0, 240))
         && (!('subheadline' in data) || isValidString(data.subheadline, 0, 300))
         && (!('targetAudience' in data) || (data.targetAudience is list && data.targetAudience.size() <= 12 && (data.targetAudience.size() == 0 || data.targetAudience[0] is map)))
+        && (!('category' in data) || isValidString(data.category, 0, 100))
+        && (!('format' in data) || data.format in ['offline', 'online', 'hybrid'])
+        && (!('eventType' in data) || isValidString(data.eventType, 0, 80))
+        && (!('mentorIds' in data) || (data.mentorIds is list && data.mentorIds.size() <= 20 && (data.mentorIds.size() == 0 || data.mentorIds[0] is string)))
+        && (!('packages' in data) || (data.packages is list && data.packages.size() <= 6 && (data.packages.size() == 0 || data.packages[0] is map)))
+        && (!('daySchedules' in data) || (data.daySchedules is list && data.daySchedules.size() <= 14 && (data.daySchedules.size() == 0 || data.daySchedules[0] is map)))
+        && (!('whatsappGroupUrl' in data) || (isValidString(data.whatsappGroupUrl, 0, 500) && (data.whatsappGroupUrl == '' || data.whatsappGroupUrl.matches('^https://.+'))))
+        && (!('seoTitle' in data) || isValidString(data.seoTitle, 0, 180))
+        && (!('seoDescription' in data) || isValidString(data.seoDescription, 0, 320))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
 
     function hasCanonicalPackageTuple(data) {
       return (
-        data.packageCode == 'paket_hemat'
-        && data.packageName == 'Paket Hemat'
-        && data.packagePrice == 1950000
-        && data.includesLodging == false
-        && data.amount == 1950000
+        data.programId == 'sakita-2026-batch-1'
+        && (
+          (
+            data.packageCode == 'paket_hemat'
+            && data.packageName == 'Paket Hemat'
+            && data.packagePrice == 1950000
+            && data.includesLodging == false
+            && data.amount == 1950000
+          ) || (
+            data.packageCode == 'paket_premium'
+            && data.packageName == 'Paket Premium'
+            && data.packagePrice == 2700000
+            && data.includesLodging == true
+            && data.amount == 2700000
+          )
+        )
       ) || (
-        data.packageCode == 'paket_premium'
-        && data.packageName == 'Paket Premium'
-        && data.packagePrice == 2700000
-        && data.includesLodging == true
-        && data.amount == 2700000
+        data.programId != 'sakita-2026-batch-1'
+        && isValidString(data.packageCode, 2, 40)
+        && data.packageCode.matches('^[a-z0-9_\\-]+$')
+        && isValidString(data.packageName, 2, 80)
+        && data.packagePrice is number
+        && data.packagePrice >= 0
+        && data.packagePrice <= 500000000
+        && data.includesLodging is bool
+        && data.amount == data.packagePrice
       );
     }
 
@@ -245,8 +271,8 @@ service cloud.firestore {
         && isValidString(data.registrationNumber, 8, 40) && data.registrationNumber.matches('^SAKITA-[0-9]{4}-[0-9]{4,6}$')
         && isValidToken(data.accessToken)
         && isValidId(data.programId)
-        && (!('packageCode' in data) || data.packageCode in ['paket_hemat', 'paket_premium'])
-        && (!('packageName' in data) || isValidString(data.packageName, 3, 60))
+        && (!('packageCode' in data) || (isValidString(data.packageCode, 2, 40) && data.packageCode.matches('^[a-z0-9_\\-]+$')))
+        && (!('packageName' in data) || isValidString(data.packageName, 2, 80))
         && isValidString(data.senderName, 2, 140)
         && isValidString(data.senderBank, 2, 100)
         && isValidString(data.transferDate, 8, 30)
@@ -498,7 +524,7 @@ service cloud.firestore {
     // 2. Programs (Public read for open/featured catalog, Admin full control, Atomic public sequence/seat hold)
     match /programs/{programId} {
       allow get: if isValidId(programId);
-      allow list: if isAdmin() || resource.data.status in ['open', 'closed', 'archived'];
+      allow list: if isAdmin() || resource.data.status in ['open', 'upcoming', 'closed', 'archived'];
       allow create: if isValidId(programId)
         && isAdmin()
         && isValidProgram(incoming())
