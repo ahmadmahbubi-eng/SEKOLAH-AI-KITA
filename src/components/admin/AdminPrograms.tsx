@@ -16,6 +16,7 @@ import {
   Package,
   Plus,
   Search,
+  Sparkles,
   Trash2,
   Unlock,
   Upload,
@@ -36,14 +37,24 @@ import {
   getProgramStatusLabel,
 } from '../../lib/defaults';
 import { computeRemainingSeats, formatRupiah } from '../../lib/format';
+import {
+  DEFAULT_INACTIVE_PROMO_CONFIG,
+  evaluateProgramPromo,
+  formatIndoDateShort,
+  getProgramPromoConfig,
+  resolvePackagePricing,
+} from '../../lib/pricing';
 import { deleteProgram, saveProgram, uploadAdminAsset } from '../../lib/sakitaService';
+import { useServerClock } from '../../lib/serverClock';
 import { ResolvedAssetImage } from '../ResolvedAssetImage';
 import type {
   Program,
   ProgramDaySchedule,
   ProgramFormat,
+  ProgramPromoConfig,
   ProgramStatus,
   ProjectItem,
+  PromoStatus,
   Registration,
   TargetAudienceItem,
   TrainerProfile,
@@ -168,6 +179,7 @@ function createEmptyProgram(): Program {
     headline: '',
     subheadline: '',
     targetAudience: [],
+    promoConfig: { ...DEFAULT_INACTIVE_PROMO_CONFIG },
   };
 }
 
@@ -205,6 +217,7 @@ function cloneProgramAsTemplate(source: Program): Program {
     whatsappGroupUrl: source.whatsappGroupUrl || '',
     seoTitle: source.seoTitle || '',
     seoDescription: source.seoDescription || '',
+    promoConfig: { ...DEFAULT_INACTIVE_PROMO_CONFIG },
   };
 }
 
@@ -215,6 +228,7 @@ export function AdminPrograms({
   onPreviewProgram,
 }: AdminProgramsProps) {
   const { toast } = useToast();
+  const nowMs = useServerClock();
   const [statusFilter, setStatusFilter] = useState<'all' | ProgramStatus>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [editing, setEditing] = useState<{ program: Program; isNew: boolean; autoSlug: boolean } | null>(null);
@@ -271,6 +285,13 @@ export function AdminPrograms({
   }, [programs, statusFilter, searchQuery]);
 
   const openEditor = (program: Program, isNew: boolean, autoSlug = false) => {
+    const resolvedPromo = getProgramPromoConfig(program);
+    const sourcePackages =
+      program.packages && program.packages.length > 0
+        ? program.packages
+        : program.id === DEFAULT_PROGRAM.id
+          ? getProgramPackages(program)
+          : [];
     setEditing({
       program: {
         ...program,
@@ -278,10 +299,22 @@ export function AdminPrograms({
         format: program.format || 'offline',
         eventType: program.eventType || PROGRAM_EVENT_TYPES[0],
         mentorIds: [...(program.mentorIds || [])],
-        packages: (program.packages || []).map((pkg) => ({
-          ...pkg,
-          confirmedFacilities: [...(pkg.confirmedFacilities || [])],
-        })),
+        packages: sourcePackages.map((pkg) => {
+          const normalPrice =
+            typeof pkg.normalPrice === 'number'
+              ? pkg.normalPrice
+              : program.id === DEFAULT_PROGRAM.id
+                ? 3500000
+                : pkg.price;
+          const promoPrice =
+            typeof pkg.promoPrice === 'number' ? pkg.promoPrice : pkg.price;
+          return {
+            ...pkg,
+            normalPrice,
+            promoPrice,
+            confirmedFacilities: [...(pkg.confirmedFacilities || [])],
+          };
+        }),
         daySchedules: (program.daySchedules || []).map((d) => ({
           ...d,
           highlights: [...(d.highlights || [])],
@@ -295,6 +328,7 @@ export function AdminPrograms({
         whatsappGroupUrl: program.whatsappGroupUrl || '',
         seoTitle: program.seoTitle || '',
         seoDescription: program.seoDescription || '',
+        promoConfig: { ...resolvedPromo },
       },
       isNew,
       autoSlug,
@@ -305,6 +339,26 @@ export function AdminPrograms({
 
   const updateProgramField = <K extends keyof Program>(key: K, value: Program[K]) => {
     setEditing((prev) => (prev ? { ...prev, program: { ...prev.program, [key]: value } } : null));
+  };
+
+  const updatePromoField = <K extends keyof ProgramPromoConfig>(
+    key: K,
+    value: ProgramPromoConfig[K],
+  ) => {
+    setEditing((prev) => {
+      if (!prev) return null;
+      const currentPromo = prev.program.promoConfig || getProgramPromoConfig(prev.program);
+      return {
+        ...prev,
+        program: {
+          ...prev.program,
+          promoConfig: {
+            ...currentPromo,
+            [key]: value,
+          },
+        },
+      };
+    });
   };
 
   const handleCopyUrl = async (key: string, url: string, title: string) => {
@@ -341,10 +395,13 @@ export function AdminPrograms({
       return;
     }
     const idx = current.length + 1;
+    const basePrice = editing.program.price || 1000000;
     const nextPkg: TrainingPackageOption = {
       code: `paket_${idx}`,
       name: `Paket ${idx}`,
-      price: editing.program.price || 1000000,
+      price: basePrice,
+      normalPrice: basePrice,
+      promoPrice: basePrice,
       includesLodging: false,
       lodgingShortLabel:
         editing.program.format === 'online' ? 'Pelatihan Online Interaktif' : 'Tanpa fasilitas penginapan',
@@ -517,15 +574,27 @@ export function AdminPrograms({
     }
 
     // Validate custom packages if present
+    const promoConfig = p.promoConfig || getProgramPromoConfig(p);
     const cleanedPackages = (p.packages || [])
       .filter((pkg) => pkg.name.trim().length > 0)
       .map((pkg, idx) => {
         const cleanCode = slugifyPackageCode(pkg.code || pkg.name) || `paket_${idx + 1}`;
+        const normalPrice = Math.max(
+          0,
+          Number(typeof pkg.normalPrice === 'number' ? pkg.normalPrice : pkg.price) || 0,
+        );
+        const rawPromoPrice = Math.max(
+          0,
+          Number(typeof pkg.promoPrice === 'number' ? pkg.promoPrice : normalPrice) || 0,
+        );
+        const promoPrice = Math.min(normalPrice, rawPromoPrice);
         return {
           ...pkg,
           code: cleanCode,
           name: pkg.name.trim(),
-          price: Math.max(0, Number(pkg.price) || 0),
+          price: promoConfig.enabled ? promoPrice : normalPrice,
+          normalPrice,
+          promoPrice,
           lodgingShortLabel: pkg.lodgingShortLabel.trim() || (pkg.includesLodging ? 'Dengan penginapan' : 'Tanpa penginapan'),
           lodgingDetailLabel:
             pkg.lodgingDetailLabel.trim() ||
@@ -579,7 +648,7 @@ export function AdminPrograms({
 
       const effectivePrice =
         cleanedPackages.length > 0
-          ? Math.max(...cleanedPackages.map((pkg) => pkg.price))
+          ? Math.max(...cleanedPackages.map((pkg) => pkg.normalPrice ?? pkg.price))
           : Math.max(0, Number(p.price) || 0);
       const safeQuota = Math.max(1, Number(p.quota) || 30);
 
@@ -596,6 +665,7 @@ export function AdminPrograms({
           curriculum: cleanedCurriculum,
           packages: cleanedPackages,
           daySchedules: cleanedSchedules,
+          promoConfig,
         },
         editing.isNew,
         programs,
@@ -738,8 +808,9 @@ export function AdminPrograms({
             const sharePath = `/event/${p.slug || p.id}`;
             const fullEventUrl = `${window.location.origin}${sharePath}`;
             const fullRegisterUrl = `${window.location.origin}/daftar?program=${encodeURIComponent(p.id)}`;
-            const startingPrice = getProgramStartingPrice(p);
+            const startingPrice = getProgramStartingPrice(p, nowMs);
             const pkgs = getProgramPackages(p);
+            const promoState = evaluateProgramPromo(p, nowMs);
             const totalRegsForEvent = regCountByProgram.get(p.id) || 0;
             const activeRegsForEvent = activeRegCountByProgram.get(p.id) || 0;
             const canDelete = totalRegsForEvent === 0 && p.id !== DEFAULT_PROGRAM.id;
@@ -789,6 +860,17 @@ export function AdminPrograms({
                           <span>·</span>
                           <span className="font-semibold text-slate-900">Program Utama</span>
                         </>
+                      )}
+                      {promoState.isActive && (
+                        <span className="inline-flex items-center gap-1 rounded bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900">
+                          <Sparkles className="h-3 w-3 text-amber-600" />
+                          <span>
+                            {promoState.config.name || 'Early Bird'}
+                            {promoState.config.endDate
+                              ? ` · s.d. ${formatIndoDateShort(promoState.config.endDate)}`
+                              : ''}
+                          </span>
+                        </span>
                       )}
                     </div>
 
@@ -1025,7 +1107,7 @@ export function AdminPrograms({
               {(
                 [
                   { id: 'info', label: '1. Info & Jadwal' },
-                  { id: 'paket', label: `2. Paket & Harga (${(editing.program.packages || []).length})` },
+                  { id: 'paket', label: `2. Harga & Promosi (${(editing.program.packages || []).length})` },
                   { id: 'mentor', label: '3. Mentor & Tampilan' },
                   { id: 'materi', label: `4. Materi (${editing.program.curriculum.length})` },
                   { id: 'fasilitas', label: '5. Fasilitas & SEO' },
@@ -1305,9 +1387,231 @@ export function AdminPrograms({
                 </div>
               )}
 
-              {/* TAB 2: PAKET & HARGA */}
-              {editorTab === 'paket' && (
+              {/* TAB 2: HARGA & PROMOSI */}
+              {editorTab === 'paket' && (() => {
+                const promoCfg = editing.program.promoConfig || getProgramPromoConfig(editing.program);
+                const previewPromoState = evaluateProgramPromo(editing.program, nowMs);
+                return (
                 <div className="space-y-5">
+                  {/* PENGATURAN HARGA & PROMOSI */}
+                  <div className="rounded-xl border border-amber-200/80 bg-amber-50/40 p-4 space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-amber-200/70 pb-3">
+                      <div>
+                        <p className="font-mono text-[11px] font-bold uppercase tracking-wider text-amber-800">
+                          PENGATURAN HARGA &amp; PROMOSI
+                        </p>
+                        <p className="mt-0.5 text-xs text-slate-600">
+                          Atur promosi Early Bird khusus untuk event ini secara independen tanpa memengaruhi event pelatihan lain.
+                        </p>
+                      </div>
+                      <span
+                        className={`rounded-md px-2.5 py-1 text-[11px] font-semibold ${
+                          previewPromoState.isActive
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : promoCfg.enabled
+                              ? 'bg-amber-100 text-amber-900'
+                              : 'bg-slate-200 text-slate-700'
+                        }`}
+                      >
+                        {previewPromoState.isActive
+                          ? 'Status Live: Promo Aktif'
+                          : !promoCfg.enabled
+                            ? 'Status Live: Nonaktif (Harga Normal)'
+                            : promoCfg.status === 'paused'
+                              ? 'Status Live: Dijeda'
+                              : previewPromoState.isExpired
+                                ? 'Status Live: Berakhir (Harga Normal)'
+                                : 'Status Live: Menunggu Jadwal Mulai'}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <label className="flex items-center gap-2.5 rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-xs font-semibold text-slate-800">
+                        <input
+                          type="checkbox"
+                          checked={promoCfg.enabled}
+                          onChange={(e) => updatePromoField('enabled', e.target.checked)}
+                          className="h-4 w-4 rounded accent-slate-900"
+                        />
+                        <span>Aktifkan Early Bird / Promosi Event Ini</span>
+                      </label>
+
+                      <div>
+                        <label className="block text-[11px] font-medium text-slate-700">
+                          Status Promosi
+                        </label>
+                        <select
+                          value={promoCfg.status}
+                          onChange={(e) => updatePromoField('status', e.target.value as PromoStatus)}
+                          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+                        >
+                          <option value="auto">Otomatis (mengikuti jadwal tanggal &amp; waktu)</option>
+                          <option value="active">Aktif (berjalan hingga batas waktu berakhir)</option>
+                          <option value="paused">Dijeda Sementara (tampilkan harga normal)</option>
+                          <option value="ended">Diakhiri / Selesai (beralih ke harga normal)</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
+                      <div>
+                        <label className="block text-[11px] font-medium text-slate-700">
+                          Tanggal Mulai (Opsional)
+                        </label>
+                        <input
+                          type="date"
+                          value={promoCfg.startDate || ''}
+                          onChange={(e) => updatePromoField('startDate', e.target.value)}
+                          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-medium text-slate-700">
+                          Tanggal Berakhir Early Bird
+                        </label>
+                        <input
+                          type="date"
+                          value={promoCfg.endDate || ''}
+                          onChange={(e) => updatePromoField('endDate', e.target.value)}
+                          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-medium text-slate-700">
+                          Jam Berakhir (HH:MM:SS)
+                        </label>
+                        <input
+                          type="text"
+                          value={promoCfg.endTime || '23:59:59'}
+                          onChange={(e) => updatePromoField('endTime', e.target.value)}
+                          placeholder="23:59:59"
+                          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-medium text-slate-700">
+                          Timezone
+                        </label>
+                        <select
+                          value={promoCfg.timezone || 'Asia/Jakarta'}
+                          onChange={(e) => updatePromoField('timezone', e.target.value)}
+                          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                        >
+                          <option value="Asia/Jakarta">Asia/Jakarta (WIB)</option>
+                          <option value="Asia/Makassar">Asia/Makassar (WITA)</option>
+                          <option value="Asia/Jayapura">Asia/Jayapura (WIT)</option>
+                          <option value="UTC">UTC</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div>
+                        <label className="block text-[11px] font-medium text-slate-700">
+                          Nama / Label Promosi
+                        </label>
+                        <input
+                          type="text"
+                          value={promoCfg.name}
+                          onChange={(e) => updatePromoField('name', e.target.value)}
+                          placeholder="EARLY BIRD SPECIAL"
+                          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-medium text-slate-700">
+                          Judul Promosi
+                        </label>
+                        <input
+                          type="text"
+                          value={promoCfg.title}
+                          onChange={(e) => updatePromoField('title', e.target.value)}
+                          placeholder="Daftar Lebih Awal, Hemat Lebih Banyak!"
+                          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-medium text-slate-700">
+                          Informasi Harga Normal
+                        </label>
+                        <input
+                          type="text"
+                          value={promoCfg.normalPriceNotice}
+                          onChange={(e) => updatePromoField('normalPriceNotice', e.target.value)}
+                          placeholder="Harga normal Rp3.500.000 berlaku mulai 7 Desember 2026."
+                          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-medium text-slate-700">
+                          Label Tombol CTA Promosi
+                        </label>
+                        <input
+                          type="text"
+                          value={promoCfg.ctaLabel}
+                          onChange={(e) => updatePromoField('ctaLabel', e.target.value)}
+                          placeholder="Amankan Harga Early Bird Sekarang"
+                          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
+                        />
+                      </div>
+                      <div className="sm:col-span-2">
+                        <label className="block text-[11px] font-medium text-slate-700">
+                          Deskripsi Promosi
+                        </label>
+                        <textarea
+                          rows={2}
+                          value={promoCfg.description}
+                          onChange={(e) => updatePromoField('description', e.target.value)}
+                          placeholder="Nikmati harga spesial pelatihan SAKITA mulai Rp1.950.000 hanya hingga 6 Desember 2026."
+                          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
+                        />
+                      </div>
+                      <div className="sm:col-span-2">
+                        <label className="block text-[11px] font-medium text-slate-700">
+                          Ketentuan Pembayaran Early Bird
+                        </label>
+                        <textarea
+                          rows={2}
+                          value={promoCfg.termsNotice}
+                          onChange={(e) => updatePromoField('termsNotice', e.target.value)}
+                          placeholder="Harga Early Bird berlaku bagi peserta yang menyelesaikan pembayaran paling lambat..."
+                          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap gap-4 border-t border-amber-200/70 pt-3">
+                      <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700">
+                        <input
+                          type="checkbox"
+                          checked={promoCfg.showCountdown}
+                          onChange={(e) => updatePromoField('showCountdown', e.target.checked)}
+                          className="h-4 w-4 rounded accent-slate-900"
+                        />
+                        <span>Tampilkan Countdown</span>
+                      </label>
+                      <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700">
+                        <input
+                          type="checkbox"
+                          checked={promoCfg.showStrikethrough}
+                          onChange={(e) => updatePromoField('showStrikethrough', e.target.checked)}
+                          className="h-4 w-4 rounded accent-slate-900"
+                        />
+                        <span>Tampilkan Harga Coret</span>
+                      </label>
+                      <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700">
+                        <input
+                          type="checkbox"
+                          checked={promoCfg.showSavings}
+                          onChange={(e) => updatePromoField('showSavings', e.target.checked)}
+                          className="h-4 w-4 rounded accent-slate-900"
+                        />
+                        <span>Tampilkan Nominal Penghematan (otomatis)</span>
+                      </label>
+                    </div>
+                  </div>
+
+                  {/* Base Price + Package Actions */}
                   <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
                     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                       <div>
@@ -1351,20 +1655,38 @@ export function AdminPrograms({
                   {(editing.program.packages || []).length === 0 ? (
                     <div className="rounded-xl border border-dashed border-slate-300 p-6 text-center text-xs text-slate-500">
                       {editing.program.id === DEFAULT_PROGRAM.id
-                        ? 'Bootcamp utama otomatis menggunakan Paket Hemat (Rp1.950.000) & Paket Premium (Rp2.700.000). Klik "Muat Paket Hemat & Premium SAKITA" jika ingin menyesuaikan detailnya.'
+                        ? 'Bootcamp utama otomatis menggunakan Paket Hemat & Paket Premium dengan harga Normal Rp3.500.000. Klik "Muat Paket Hemat & Premium SAKITA" untuk menyesuaikan per paket.'
                         : 'Belum ada paket khusus. Event ini otomatis tampil dengan 1 Paket Reguler memakai Harga Dasar di atas.'}
                     </div>
                   ) : (
                     <div className="space-y-4">
-                      {(editing.program.packages || []).map((pkg, idx) => (
+                      {(editing.program.packages || []).map((pkg, idx) => {
+                        const pkgNormal =
+                          typeof pkg.normalPrice === 'number' ? pkg.normalPrice : pkg.price;
+                        const pkgPromo =
+                          typeof pkg.promoPrice === 'number' ? pkg.promoPrice : pkg.price;
+                        const dynamicSavings = Math.max(0, pkgNormal - pkgPromo);
+                        const resolvedPreview = resolvePackagePricing(pkg, previewPromoState);
+
+                        return (
                         <div
                           key={`pkg-${idx}`}
                           className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4"
                         >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-mono text-xs font-bold text-indigo-600">
-                              Paket #{idx + 1} · {pkg.code}
-                            </span>
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-mono text-xs font-bold text-indigo-600">
+                                Paket #{idx + 1} · {pkg.code}
+                              </span>
+                              <span className="rounded bg-white px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-700 border border-slate-200">
+                                Tampil saat ini: {formatRupiah(resolvedPreview.effectivePrice)}
+                              </span>
+                              {dynamicSavings > 0 && (
+                                <span className="rounded bg-emerald-100 px-2 py-0.5 font-mono text-[11px] font-semibold text-emerald-800">
+                                  Penghematan otomatis: {formatRupiah(dynamicSavings)}
+                                </span>
+                              )}
+                            </div>
                             <button
                               type="button"
                               onClick={() => handleRemovePackage(idx)}
@@ -1375,7 +1697,7 @@ export function AdminPrograms({
                             </button>
                           </div>
 
-                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
                             <div>
                               <label className="block text-[11px] font-medium text-slate-600">
                                 Nama Paket *
@@ -1384,7 +1706,7 @@ export function AdminPrograms({
                                 type="text"
                                 value={pkg.name}
                                 onChange={(e) => handleUpdatePackage(idx, 'name', e.target.value)}
-                                placeholder="Contoh: Paket Reguler / VIP"
+                                placeholder="Contoh: Paket Hemat / Premium"
                                 className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold"
                               />
                             </div>
@@ -1398,24 +1720,61 @@ export function AdminPrograms({
                                 onChange={(e) =>
                                   handleUpdatePackage(idx, 'code', slugifyPackageCode(e.target.value))
                                 }
-                                placeholder="paket_reguler"
+                                placeholder="paket_hemat"
                                 className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs"
                               />
                             </div>
                             <div>
-                              <label className="block text-[11px] font-medium text-slate-600">
-                                Harga (Rp)
+                              <label className="block text-[11px] font-semibold text-slate-700">
+                                Harga Normal (Rp)
                               </label>
                               <input
                                 type="number"
                                 min={0}
-                                value={pkg.price}
-                                onChange={(e) =>
-                                  handleUpdatePackage(idx, 'price', Math.max(0, Number(e.target.value)))
-                                }
+                                value={pkgNormal}
+                                onChange={(e) => {
+                                  const nextNormal = Math.max(0, Number(e.target.value));
+                                  const nextList = (editing.program.packages || []).map((item, i) =>
+                                    i === idx
+                                      ? {
+                                          ...item,
+                                          normalPrice: nextNormal,
+                                          price: promoCfg.enabled ? item.promoPrice ?? nextNormal : nextNormal,
+                                        }
+                                      : item,
+                                  );
+                                  updateProgramField('packages', nextList);
+                                }}
                                 className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs"
                               />
                             </div>
+                            <div>
+                              <label className="block text-[11px] font-semibold text-amber-800">
+                                Harga Early Bird / Promo (Rp)
+                              </label>
+                              <input
+                                type="number"
+                                min={0}
+                                value={pkgPromo}
+                                onChange={(e) => {
+                                  const nextPromo = Math.max(0, Number(e.target.value));
+                                  const nextList = (editing.program.packages || []).map((item, i) =>
+                                    i === idx
+                                      ? {
+                                          ...item,
+                                          promoPrice: nextPromo,
+                                          price: promoCfg.enabled ? nextPromo : item.normalPrice ?? nextPromo,
+                                        }
+                                      : item,
+                                  );
+                                  updateProgramField('packages', nextList);
+                                }}
+                                className="mt-1 w-full rounded-lg border border-amber-300 bg-amber-50/40 px-3 py-1.5 font-mono text-xs font-semibold text-slate-900"
+                              />
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                             <div>
                               <label className="block text-[11px] font-medium text-slate-600">
                                 Label Highlight
@@ -1424,7 +1783,7 @@ export function AdminPrograms({
                                 type="text"
                                 value={pkg.highlightLabel}
                                 onChange={(e) => handleUpdatePackage(idx, 'highlightLabel', e.target.value)}
-                                placeholder="Contoh: Hemat Rp500.000 / Rekomendasi"
+                                placeholder="Contoh: Pilihan Hemat / Rekomendasi"
                                 className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
                               />
                             </div>
@@ -1438,7 +1797,7 @@ export function AdminPrograms({
                                 onChange={(e) =>
                                   handleUpdatePackage(idx, 'lodgingShortLabel', e.target.value)
                                 }
-                                placeholder="Tanpa penginapan / Online Live"
+                                placeholder="Tanpa penginapan / Dengan penginapan"
                                 className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
                               />
                             </div>
@@ -1505,11 +1864,13 @@ export function AdminPrograms({
                             />
                           </div>
                         </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   )}
                 </div>
-              )}
+                );
+              })()}
 
               {/* TAB 3: MENTOR & TAMPILAN */}
               {editorTab === 'mentor' && (

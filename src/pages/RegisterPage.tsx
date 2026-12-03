@@ -42,9 +42,17 @@ import {
   fetchPublicPrograms,
   fetchRegistrationTicket,
   fetchWebsiteSettings,
+  refreshExpiredInvoiceToNormalPrice,
   submitPaymentProofTransaction,
   uploadProofFileWithProgress,
 } from '../lib/sakitaService';
+import {
+  evaluateInvoiceValidity,
+  formatIndoDateShort,
+  resolvePackagePricing,
+  resolveProgramPackagePricings,
+} from '../lib/pricing';
+import { getSyncedNowMs, useServerClock } from '../lib/serverClock';
 import {
   trackMetaCompleteRegistration,
   trackMetaInitiateCheckout,
@@ -169,21 +177,26 @@ export function RegisterPage({
         if (preferred) {
           setSelectedProgramId(preferred.id);
           const prefPackages = getProgramPackages(preferred);
+          const nowMs = getSyncedNowMs();
           const prePkg =
             prefPackages.find((pkg) => pkg.code === initialPackageCode) ||
             (prefPackages.length === 1 ? prefPackages[0] : null);
           if (prePkg) {
+            const preResolved = resolvePackagePricing(prePkg, preferred, nowMs);
             setSelectedPackageCode(prePkg.code);
-            setTransferAmount(String(prePkg.price));
+            setTransferAmount(String(preResolved.effectivePrice));
           } else {
             setSelectedPackageCode('');
-            setTransferAmount(String(getProgramStartingPrice(preferred)));
+            setTransferAmount(String(getProgramStartingPrice(preferred, nowMs)));
           }
           if (!resumeToken) {
+            const metaPrice = prePkg
+              ? resolvePackagePricing(prePkg, preferred, nowMs).effectivePrice
+              : getProgramStartingPrice(preferred, nowMs);
             trackMetaInitiateCheckout({
               programId: preferred.id,
               programName: prePkg ? `${preferred.name} — ${prePkg.name}` : preferred.name,
-              price: prePkg ? prePkg.price : getProgramStartingPrice(preferred),
+              price: metaPrice,
             });
           }
         }
@@ -224,18 +237,30 @@ export function RegisterPage({
     };
   }, [filePreviewUrl]);
 
+  const serverNowMs = useServerClock();
+  const [refreshingExpiredInvoice, setRefreshingExpiredInvoice] = useState(false);
+
   const activeProgram = programs.find((p) => p.id === selectedProgramId) || programs[0] || null;
   const programPackages = activeProgram ? getProgramPackages(activeProgram) : TRAINING_PACKAGE_LIST;
+  const pricingSummary = resolveProgramPackagePricings(programPackages, activeProgram, serverNowMs);
   const isFlagshipProgram = activeProgram?.id === DEFAULT_PROGRAM.id;
-  const startingPrice = activeProgram ? getProgramStartingPrice(activeProgram) : 1950000;
+  const startingPrice = pricingSummary.lowestEffectivePrice;
+  const hasActiveEarlyBird = pricingSummary.hasAnyActivePromo;
+  const promoConfig = pricingSummary.promo.config;
   const selectedPackage =
     programPackages.find((pkg) => pkg.code === selectedPackageCode) ||
     (activeProgram ? getTrainingPackageByCode(selectedPackageCode, activeProgram) : null);
+  const selectedResolvedPricing = selectedPackage
+    ? resolvePackagePricing(selectedPackage, activeProgram, serverNowMs)
+    : null;
   const ticketPackageInfo = createdTicket ? getParticipantPackageInfo(createdTicket) : null;
+  const invoiceValidity = createdTicket
+    ? evaluateInvoiceValidity(createdTicket, selectedPackage, activeProgram, serverNowMs)
+    : null;
   const activeDisplayAmount = createdTicket
     ? createdTicket.amount
-    : selectedPackage
-      ? selectedPackage.price
+    : selectedResolvedPricing
+      ? selectedResolvedPricing.effectivePrice
       : null;
 
   const remainingSeats = activeProgram
@@ -247,6 +272,30 @@ export function RegisterPage({
     `Halo Admin SAKITA, saya membutuhkan bantuan pendaftaran${createdTicket ? ` (No. Registrasi: ${createdTicket.registrationNumber})` : ''}.`,
   );
 
+  const handleRefreshExpiredInvoice = async () => {
+    if (!createdTicket || refreshingExpiredInvoice) return;
+    setRefreshingExpiredInvoice(true);
+    try {
+      const res = await refreshExpiredInvoiceToNormalPrice(createdTicket.accessToken);
+      if (res.ticket) {
+        setCreatedTicket(res.ticket);
+        setTransferAmount(String(res.ticket.amount));
+      }
+      if (res.updated && res.newAmount) {
+        toast(
+          'info',
+          'Tagihan Diperbarui ke Harga Normal',
+          `Masa Early Bird telah berakhir. Nominal tagihan diperbarui menjadi ${formatRupiah(res.newAmount)}.`,
+        );
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gagal memperbarui tagihan.';
+      toast('error', 'Gagal Memperbarui Tagihan', msg);
+    } finally {
+      setRefreshingExpiredInvoice(false);
+    }
+  };
+
   const handleSelectPackage = (code: TrainingPackageCode) => {
     setSelectedPackageCode(code);
     setPackageError('');
@@ -254,7 +303,8 @@ export function RegisterPage({
       programPackages.find((item) => item.code === code) ||
       getTrainingPackageByCode(code, activeProgram || undefined);
     if (pkg) {
-      setTransferAmount(String(pkg.price));
+      const resolved = resolvePackagePricing(pkg, activeProgram, serverNowMs);
+      setTransferAmount(String(resolved.effectivePrice));
     }
   };
 
@@ -264,11 +314,12 @@ export function RegisterPage({
     const nextPackages = nextProg ? getProgramPackages(nextProg) : [];
     setPackageError('');
     if (nextPackages.length === 1) {
+      const resolved = resolvePackagePricing(nextPackages[0], nextProg, serverNowMs);
       setSelectedPackageCode(nextPackages[0].code);
-      setTransferAmount(String(nextPackages[0].price));
+      setTransferAmount(String(resolved.effectivePrice));
     } else {
       setSelectedPackageCode('');
-      setTransferAmount(String(nextProg ? getProgramStartingPrice(nextProg) : 0));
+      setTransferAmount(String(nextProg ? getProgramStartingPrice(nextProg, serverNowMs) : 0));
     }
   };
 
@@ -704,9 +755,16 @@ export function RegisterPage({
                     role="radiogroup"
                     aria-label="Pilihan Paket Pelatihan"
                   >
-                    {programPackages.map((pkg) => {
+                    {pricingSummary.packages.map((item) => {
+                      const pkg = item.packageOption;
                       const isSelected = selectedPackageCode === pkg.code;
                       const isGold = pkg.accent === 'gold';
+                      const showStrike =
+                        item.isPromoActive &&
+                        promoConfig.showStrikethrough &&
+                        item.normalPrice > item.effectivePrice;
+                      const showSave =
+                        item.isPromoActive && promoConfig.showSavings && item.savings > 0;
                       return (
                         <button
                           key={pkg.code}
@@ -725,9 +783,16 @@ export function RegisterPage({
                           <div>
                             <div className="flex items-start justify-between gap-2">
                               <div>
-                                <p className="font-display text-base font-bold text-[#F8FAFC]">
-                                  {pkg.name}
-                                </p>
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <p className="font-display text-base font-bold text-[#F8FAFC]">
+                                    {pkg.name}
+                                  </p>
+                                  {item.isPromoActive && (
+                                    <span className="rounded border border-[#D4AF37]/40 bg-[#D4AF37]/12 px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase tracking-wider text-[#EBD077]">
+                                      Early Bird
+                                    </span>
+                                  )}
+                                </div>
                                 {pkg.lodgingShortLabel && (
                                   <p className="mt-0.5 text-xs text-[#94A3B8]">
                                     {pkg.lodgingShortLabel}
@@ -747,24 +812,37 @@ export function RegisterPage({
                               </span>
                             </div>
 
-                            <p
-                              className={`mt-3 font-mono text-xl font-bold tabular-nums ${
-                                isGold ? 'text-[#EBD077]' : 'text-[#22D3EE]'
-                              }`}
-                            >
-                              {pkg.price === 0 ? 'Gratis' : formatRupiah(pkg.price)}
-                            </p>
+                            <div className="mt-3">
+                              {showStrike && (
+                                <p className="font-mono text-xs text-slate-400 line-through tabular-nums">
+                                  {formatRupiah(item.normalPrice)}
+                                </p>
+                              )}
+                              <p
+                                className={`font-mono text-xl font-bold tabular-nums ${
+                                  isGold ? 'text-[#EBD077]' : 'text-[#22D3EE]'
+                                }`}
+                              >
+                                {item.effectivePrice === 0
+                                  ? 'Gratis'
+                                  : formatRupiah(item.effectivePrice)}
+                              </p>
+                            </div>
                           </div>
 
                           <div className="mt-3 flex items-center justify-between gap-2 border-t border-slate-800/80 pt-2.5 text-[11px]">
                             <span
                               className={
-                                isGold
-                                  ? 'font-semibold text-[#EBD077]'
-                                  : 'font-semibold text-[#34D399]'
+                                showSave
+                                  ? 'font-mono font-bold text-[#34D399] tabular-nums'
+                                  : isGold
+                                    ? 'font-semibold text-[#EBD077]'
+                                    : 'font-semibold text-[#34D399]'
                               }
                             >
-                              {pkg.highlightLabel || 'Akses Penuh'}
+                              {showSave
+                                ? `Hemat ${formatRupiah(item.savings)}`
+                                : pkg.highlightLabel || 'Akses Penuh'}
                             </span>
                             {(isFlagshipProgram || pkg.includesLodging) && (
                               <span className="text-[#94A3B8]">
@@ -777,16 +855,26 @@ export function RegisterPage({
                     })}
                   </div>
 
+                  {hasActiveEarlyBird && promoConfig.termsNotice && (
+                    <p className="mt-3 rounded-lg border border-[#D4AF37]/30 bg-[#D4AF37]/8 px-3 py-2 text-[11px] leading-relaxed text-[#F5E6B3]">
+                      <strong className="text-[#EBD077]">Ketentuan Early Bird: </strong>
+                      {promoConfig.termsNotice}
+                    </p>
+                  )}
+
                   {packageError && (
                     <p className="mt-2.5 text-xs font-medium text-rose-400">{packageError}</p>
                   )}
 
                   {/* Live Package Summary Box */}
-                  {selectedPackage && (
+                  {selectedPackage && selectedResolvedPricing && (
                     <div className="mt-4 grid grid-cols-1 gap-3 rounded-xl border border-slate-800 bg-[#0F172A] p-4 text-xs sm:grid-cols-2">
                       <div>
                         <span className="text-[#94A3B8]">Nama Paket:</span>
-                        <p className="mt-0.5 font-semibold text-[#F8FAFC]">{selectedPackage.name}</p>
+                        <p className="mt-0.5 font-semibold text-[#F8FAFC]">
+                          {selectedPackage.name}
+                          {selectedResolvedPricing.isPromoActive ? ' (Early Bird)' : ''}
+                        </p>
                       </div>
                       <div>
                         <span className="text-[#94A3B8]">Keterangan Paket:</span>
@@ -795,15 +883,36 @@ export function RegisterPage({
                         </p>
                       </div>
                       <div>
-                        <span className="text-[#94A3B8]">Total Biaya Pelatihan:</span>
+                        <span className="text-[#94A3B8]">
+                          {selectedResolvedPricing.isPromoActive
+                            ? 'Harga Normal vs Early Bird:'
+                            : 'Total Biaya Pelatihan:'}
+                        </span>
                         <p className="mt-0.5 font-mono font-bold text-[#F8FAFC] tabular-nums">
-                          {selectedPackage.price === 0 ? 'Gratis' : formatRupiah(selectedPackage.price)}
+                          {selectedResolvedPricing.isPromoActive &&
+                            selectedResolvedPricing.normalPrice >
+                              selectedResolvedPricing.effectivePrice && (
+                              <span className="mr-2 text-slate-400 line-through">
+                                {formatRupiah(selectedResolvedPricing.normalPrice)}
+                              </span>
+                            )}
+                          {selectedResolvedPricing.effectivePrice === 0
+                            ? 'Gratis'
+                            : formatRupiah(selectedResolvedPricing.effectivePrice)}
                         </p>
                       </div>
                       <div>
                         <span className="text-[#94A3B8]">Nominal Pembayaran:</span>
                         <p className="mt-0.5 font-mono font-bold text-[#22D3EE] tabular-nums">
-                          {selectedPackage.price === 0 ? 'Gratis' : formatRupiah(selectedPackage.price)}
+                          {selectedResolvedPricing.effectivePrice === 0
+                            ? 'Gratis'
+                            : formatRupiah(selectedResolvedPricing.effectivePrice)}
+                          {selectedResolvedPricing.isPromoActive &&
+                            selectedResolvedPricing.savings > 0 && (
+                              <span className="ml-2 text-[11px] font-semibold text-[#34D399]">
+                                (Hemat {formatRupiah(selectedResolvedPricing.savings)})
+                              </span>
+                            )}
                         </p>
                       </div>
                     </div>
@@ -1060,7 +1169,7 @@ export function RegisterPage({
                         {activeProgram.dateLabel} · {activeProgram.location}
                       </p>
                     </div>
-                    {selectedPackage && (
+                    {selectedPackage && selectedResolvedPricing && (
                       <>
                         <div>
                           <span className="text-xs text-[#94A3B8]">Paket Pilihan:</span>
@@ -1070,9 +1179,11 @@ export function RegisterPage({
                             }`}
                           >
                             {selectedPackage.name}
-                            {selectedPackage.highlightLabel
-                              ? ` (${selectedPackage.highlightLabel})`
-                              : ''}
+                            {selectedResolvedPricing.isPromoActive
+                              ? ' (Harga Early Bird)'
+                              : selectedPackage.highlightLabel
+                                ? ` (${selectedPackage.highlightLabel})`
+                                : ''}
                           </p>
                         </div>
                         <div>
@@ -1086,17 +1197,24 @@ export function RegisterPage({
                         <div>
                           <span className="text-xs text-[#94A3B8]">Total Biaya Pelatihan:</span>
                           <p className="font-mono font-bold text-[#F8FAFC] tabular-nums">
-                            {selectedPackage.price === 0
+                            {selectedResolvedPricing.isPromoActive &&
+                              selectedResolvedPricing.normalPrice >
+                                selectedResolvedPricing.effectivePrice && (
+                                <span className="mr-2 text-xs text-slate-400 line-through">
+                                  {formatRupiah(selectedResolvedPricing.normalPrice)}
+                                </span>
+                              )}
+                            {selectedResolvedPricing.effectivePrice === 0
                               ? 'Gratis'
-                              : formatRupiah(selectedPackage.price)}
+                              : formatRupiah(selectedResolvedPricing.effectivePrice)}
                           </p>
                         </div>
                         <div>
                           <span className="text-xs text-[#94A3B8]">Nominal Pembayaran:</span>
                           <p className="font-mono font-bold text-[#22D3EE] tabular-nums">
-                            {selectedPackage.price === 0
+                            {selectedResolvedPricing.effectivePrice === 0
                               ? 'Gratis'
-                              : formatRupiah(selectedPackage.price)}
+                              : formatRupiah(selectedResolvedPricing.effectivePrice)}
                           </p>
                         </div>
                       </>
@@ -1215,9 +1333,55 @@ export function RegisterPage({
                     <p className="text-sm font-semibold text-[#F8FAFC]">{createdTicket.fullName}</p>
                     <p className="mt-0.5 font-mono text-xs font-bold text-[#22D3EE] tabular-nums">
                       {formatRupiah(createdTicket.amount)}
+                      {createdTicket.pricingTier === 'early_bird' && !invoiceValidity?.isExpiredEarlyBird
+                        ? ' (Early Bird)'
+                        : ''}
                     </p>
                   </div>
                 </div>
+
+                {/* Scenario C: Expired Unpaid Early Bird Notice + One-Click Upgrade to Normal Price */}
+                {invoiceValidity?.isExpiredEarlyBird && (
+                  <div className="rounded-xl border border-amber-500/45 bg-amber-500/10 p-4 text-xs leading-relaxed text-amber-100">
+                    <p className="font-semibold text-amber-200">
+                      Tagihan Early Bird Kedaluwarsa — Harga Normal Berlaku
+                    </p>
+                    <p className="mt-1 text-amber-100/90">
+                      {invoiceValidity.reason} Nominal harga normal untuk paket ini adalah{' '}
+                      <strong className="font-mono text-white">
+                        {formatRupiah(invoiceValidity.requiredNormalPrice)}
+                      </strong>
+                      . Jika Anda telah melakukan transfer sebelum batas promo berakhir, silakan
+                      langsung unggah bukti transfer Anda sesuai tanggal transfer asli.
+                    </p>
+                    <button
+                      type="button"
+                      disabled={refreshingExpiredInvoice}
+                      onClick={() => void handleRefreshExpiredInvoice()}
+                      className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-[#D4AF37] px-3.5 py-2 text-xs font-bold text-[#080F1D] transition-colors hover:brightness-105 disabled:opacity-60"
+                    >
+                      <RefreshCw
+                        className={`h-3.5 w-3.5 ${refreshingExpiredInvoice ? 'animate-spin' : ''}`}
+                      />
+                      <span>
+                        {refreshingExpiredInvoice
+                          ? 'Memperbarui Tagihan...'
+                          : `Perbarui Tagihan ke Harga Normal (${formatRupiah(invoiceValidity.requiredNormalPrice)})`}
+                      </span>
+                    </button>
+                  </div>
+                )}
+
+                {!invoiceValidity?.isExpiredEarlyBird &&
+                  createdTicket.pricingTier === 'early_bird' &&
+                  promoConfig.endDate && (
+                    <div className="rounded-xl border border-[#D4AF37]/35 bg-[#D4AF37]/10 px-4 py-3 text-xs leading-relaxed text-[#F5E6B3]">
+                      <strong className="text-[#EBD077]">Batas Pembayaran Early Bird: </strong>
+                      Selesaikan pembayaran paling lambat{' '}
+                      <strong>{formatIndoDateShort(promoConfig.endDate)} pukul 23.59 WIB</strong>.
+                      Pendaftaran tanpa pembayaran sebelum batas waktu akan mengikuti harga normal.
+                    </div>
+                  )}
 
                 <div>
                   <h2 className="font-display text-lg font-semibold text-[#F8FAFC]">

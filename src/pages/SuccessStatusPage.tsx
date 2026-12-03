@@ -16,15 +16,23 @@ import {
 } from 'lucide-react';
 import { BrandMark } from '../components/BrandMark';
 import { useToast } from '../context/ToastContext';
-import { DEFAULT_WEBSITE_SETTINGS, getParticipantPackageInfo } from '../lib/defaults';
+import {
+  DEFAULT_WEBSITE_SETTINGS,
+  getParticipantPackageInfo,
+  getTrainingPackageByCode,
+} from '../lib/defaults';
 import { formatRupiah, getPaymentStatusMeta, toWhatsappLink } from '../lib/format';
 import { trackMetaContact, trackMetaPurchase } from '../lib/metaPixel';
+import { evaluateInvoiceValidity } from '../lib/pricing';
+import { useServerClock } from '../lib/serverClock';
 import {
+  fetchPublicPrograms,
   fetchRegistrationTicket,
   fetchUnlockedCommunityLink,
   fetchWebsiteSettings,
+  refreshExpiredInvoiceToNormalPrice,
 } from '../lib/sakitaService';
-import type { RegistrationTicket, WebsiteSettings } from '../types';
+import type { Program, RegistrationTicket, WebsiteSettings } from '../types';
 
 interface SuccessStatusPageProps {
   token: string;
@@ -34,8 +42,11 @@ interface SuccessStatusPageProps {
 
 export function SuccessStatusPage({ token, mode, navigate }: SuccessStatusPageProps) {
   const { toast } = useToast();
+  const serverNowMs = useServerClock();
   const [loading, setLoading] = useState(true);
   const [ticket, setTicket] = useState<RegistrationTicket | null>(null);
+  const [program, setProgram] = useState<Program | null>(null);
+  const [refreshingInvoice, setRefreshingInvoice] = useState(false);
   const [settings, setSettings] = useState<WebsiteSettings>(DEFAULT_WEBSITE_SETTINGS);
   const [communityInfo, setCommunityInfo] = useState<{
     unlocked: boolean;
@@ -50,13 +61,18 @@ export function SuccessStatusPage({ token, mode, navigate }: SuccessStatusPagePr
     let active = true;
     async function load() {
       try {
-        const [foundTicket, webSet] = await Promise.all([
+        const [foundTicket, webSet, dbPrograms] = await Promise.all([
           fetchRegistrationTicket(token),
           fetchWebsiteSettings(),
+          fetchPublicPrograms().catch(() => [] as Program[]),
         ]);
         if (!active) return;
         setTicket(foundTicket);
         setSettings(webSet);
+        if (foundTicket) {
+          const matchedProg = dbPrograms.find((p) => p.id === foundTicket.programId) || null;
+          setProgram(matchedProg);
+        }
 
         // STRICT SECURITY: Unlock community link & fire Meta Purchase ONLY when payment is verified LUNAS by admin
         if (foundTicket && foundTicket.paymentStatus === 'lunas') {
@@ -88,6 +104,31 @@ export function SuccessStatusPage({ token, mode, navigate }: SuccessStatusPagePr
   const statusUrl = `${window.location.origin}/status/${encodeURIComponent(token)}`;
   const adminDashboardUrl = `${window.location.origin}/admin`;
   const packageInfo = ticket ? getParticipantPackageInfo(ticket) : null;
+  const matchedPkg = ticket ? getTrainingPackageByCode(ticket.packageCode, program) : null;
+  const invoiceValidity = ticket
+    ? evaluateInvoiceValidity(ticket, matchedPkg, program, serverNowMs)
+    : null;
+
+  const handleRefreshExpiredInvoice = async () => {
+    if (!ticket || refreshingInvoice) return;
+    setRefreshingInvoice(true);
+    try {
+      const res = await refreshExpiredInvoiceToNormalPrice(ticket.accessToken);
+      if (res.ticket) setTicket(res.ticket);
+      if (res.updated && res.newAmount) {
+        toast(
+          'info',
+          'Tagihan Diperbarui ke Harga Normal',
+          `Nominal tagihan terbaru Anda adalah ${formatRupiah(res.newAmount)}.`,
+        );
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gagal memperbarui tagihan.';
+      toast('error', 'Gagal Memperbarui Tagihan', msg);
+    } finally {
+      setRefreshingInvoice(false);
+    }
+  };
   const waAdminLink = toWhatsappLink(
     settings.whatsappNumber || '085121634560',
     ticket
@@ -277,6 +318,11 @@ export function SuccessStatusPage({ token, mode, navigate }: SuccessStatusPagePr
                 <dt className="text-xs text-[#94A3B8] print:text-slate-500">Biaya Pelatihan</dt>
                 <dd className="mt-0.5 font-mono font-bold text-[#22D3EE] tabular-nums print:text-slate-900">
                   {isWaitlist ? 'Belum ada tagihan (Daftar Tunggu)' : formatRupiah(ticket.amount)}
+                  {!isWaitlist && ticket.pricingTier === 'early_bird' && (
+                    <span className="ml-2 inline-flex rounded border border-[#D4AF37]/40 bg-[#D4AF37]/12 px-1.5 py-0.5 text-[10px] font-semibold text-[#EBD077] print:border-slate-400 print:text-slate-700">
+                      {isLunas ? 'Early Bird (Terkunci)' : 'Early Bird'}
+                    </span>
+                  )}
                 </dd>
               </div>
               <div>
@@ -301,24 +347,57 @@ export function SuccessStatusPage({ token, mode, navigate }: SuccessStatusPagePr
 
           {/* Action if Re-upload / Continue payment needed */}
           {needsReupload && !isWaitlist && (
-            <div className="no-print mt-6 rounded-xl border border-amber-500/35 bg-amber-500/10 p-5">
-              <p className="text-sm font-semibold text-amber-200">
-                {ticket.paymentStatus === 'belum_unggah'
-                  ? 'Anda Belum Mengunggah Bukti Transfer'
-                  : 'Diperlukan Pengunggahan Ulang Bukti Transfer'}
-              </p>
-              <p className="mt-1 text-xs text-amber-100/80">
-                Silakan lanjutkan ke halaman pembayaran untuk mengunggah bukti transfer yang jelas
-                agar kursi Anda dapat segera diproses.
-              </p>
-              <button
-                type="button"
-                onClick={() => navigate(`/daftar?token=${encodeURIComponent(ticket.accessToken)}`)}
-                className="mt-4 inline-flex items-center gap-2 rounded-lg bg-[#22D3EE] px-4 py-2 text-xs font-semibold text-[#080F1D]"
-              >
-                <RefreshCw className="h-3.5 w-3.5" />
-                <span>Unggah Bukti Transfer Sekarang</span>
-              </button>
+            <div className="no-print mt-6 space-y-4">
+              {invoiceValidity?.isExpiredEarlyBird && (
+                <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-5">
+                  <p className="text-sm font-semibold text-rose-200">
+                    Batas Pembayaran Early Bird Telah Berakhir — Harga Normal Berlaku
+                  </p>
+                  <p className="mt-1 text-xs leading-relaxed text-rose-100/85">
+                    {invoiceValidity.reason} Tagihan harga normal saat ini adalah{' '}
+                    <strong className="font-mono text-white">
+                      {formatRupiah(invoiceValidity.requiredNormalPrice)}
+                    </strong>
+                    . Apabila Anda sudah melakukan transfer sebelum batas promo berakhir, silakan
+                    lanjutkan unggah bukti transfer sesuai tanggal transfer asli.
+                  </p>
+                  <button
+                    type="button"
+                    disabled={refreshingInvoice}
+                    onClick={() => void handleRefreshExpiredInvoice()}
+                    className="mt-3.5 inline-flex items-center gap-2 rounded-lg bg-[#D4AF37] px-4 py-2 text-xs font-bold text-[#080F1D] hover:brightness-105 disabled:opacity-60"
+                  >
+                    <RefreshCw
+                      className={`h-3.5 w-3.5 ${refreshingInvoice ? 'animate-spin' : ''}`}
+                    />
+                    <span>
+                      {refreshingInvoice
+                        ? 'Memperbarui Tagihan...'
+                        : `Perbarui Tagihan ke Harga Normal (${formatRupiah(invoiceValidity.requiredNormalPrice)})`}
+                    </span>
+                  </button>
+                </div>
+              )}
+
+              <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-5">
+                <p className="text-sm font-semibold text-amber-200">
+                  {ticket.paymentStatus === 'belum_unggah'
+                    ? 'Anda Belum Mengunggah Bukti Transfer'
+                    : 'Diperlukan Pengunggahan Ulang Bukti Transfer'}
+                </p>
+                <p className="mt-1 text-xs text-amber-100/80">
+                  Silakan lanjutkan ke halaman pembayaran untuk mengunggah bukti transfer yang jelas
+                  agar kursi Anda dapat segera diproses.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => navigate(`/daftar?token=${encodeURIComponent(ticket.accessToken)}`)}
+                  className="mt-4 inline-flex items-center gap-2 rounded-lg bg-[#22D3EE] px-4 py-2 text-xs font-semibold text-[#080F1D]"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  <span>Unggah Bukti Transfer Sekarang</span>
+                </button>
+              </div>
             </div>
           )}
 

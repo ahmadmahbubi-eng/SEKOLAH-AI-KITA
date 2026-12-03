@@ -21,10 +21,32 @@ export type ProgramFormat = 'offline' | 'online' | 'hybrid';
 
 export type TrainingPackageCode = string;
 
+export type PromoStatus = 'auto' | 'active' | 'paused' | 'ended';
+
+export interface ProgramPromoConfig {
+  enabled: boolean;
+  status: PromoStatus;
+  name: string;
+  title: string;
+  description: string;
+  normalPriceNotice: string;
+  termsNotice: string;
+  ctaLabel: string;
+  startDate: string;
+  endDate: string;
+  endTime: string;
+  timezone: string;
+  showCountdown: boolean;
+  showStrikethrough: boolean;
+  showSavings: boolean;
+}
+
 export interface TrainingPackageOption {
   code: TrainingPackageCode;
   name: string;
   price: number;
+  normalPrice?: number;
+  promoPrice?: number;
   includesLodging: boolean;
   lodgingShortLabel: string;
   lodgingDetailLabel: string;
@@ -248,6 +270,7 @@ export interface Program {
   eventType?: string;
   mentorIds?: string[];
   packages?: TrainingPackageOption[];
+  promoConfig?: ProgramPromoConfig;
   daySchedules?: ProgramDaySchedule[];
   whatsappGroupUrl?: string;
   seoTitle?: string;
@@ -279,6 +302,10 @@ export interface Registration {
   packageName?: string;
   packagePrice?: number;
   includesLodging?: boolean;
+  pricingTier?: 'early_bird' | 'normal';
+  normalPrice?: number;
+  promoDiscount?: number;
+  invoiceExpiresAt?: string;
   rejectionReason: string;
   reservationExpiresAt: string;
   createdAt?: Timestamp | unknown;
@@ -300,6 +327,10 @@ export interface RegistrationTicket {
   packageName?: string;
   packagePrice?: number;
   includesLodging?: boolean;
+  pricingTier?: 'early_bird' | 'normal';
+  normalPrice?: number;
+  promoDiscount?: number;
+  invoiceExpiresAt?: string;
   registrationStatus: RegistrationStatus;
   paymentStatus: PaymentStatus;
   rejectionReason: string;
@@ -316,6 +347,9 @@ export interface Payment {
   programId: string;
   packageCode?: TrainingPackageCode;
   packageName?: string;
+  pricingTierAtPayment?: 'early_bird' | 'normal';
+  expectedAmountAtPayment?: number;
+  paidWithinPromoWindow?: boolean;
   senderName: string;
   senderBank: string;
   transferDate: string;

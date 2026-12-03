@@ -11,6 +11,15 @@ import {
   extractSmartDemoPreview,
   PreviewValidationError,
 } from './server/demoPreviewEngine.ts';
+import {
+  computeInvoiceExpiresAt,
+  DEFAULT_JAMBI_PROMO_CONFIG,
+  evaluateProgramPromo,
+  FLAGSHIP_PROGRAM_ID,
+  isTransferDateWithinPromo,
+  resolvePackagePricing,
+} from './src/lib/pricing.ts';
+import type { Program, ProgramPromoConfig, TrainingPackageOption } from './src/types.ts';
 
 dotenv.config();
 
@@ -124,56 +133,207 @@ function writeJsonFile(filePath: string, data: unknown): void {
 const DEFAULT_COMMUNITY_INVITE_URL = 'https://chat.whatsapp.com/JSmbDkfooS1EadYZ6ngfXx';
 const DEFAULT_ADMIN_WHATSAPP = '6285121634560';
 
-const FLAGSHIP_PROGRAM_ID = 'sakita-2026-batch-1';
-
-type ServerTrainingPackageCode = 'paket_hemat' | 'paket_premium';
-
-interface ServerTrainingPackage {
-  packageCode: string;
-  packageName: string;
-  packagePrice?: number;
-  includesLodging?: boolean;
-  isCanonicalFlagship: boolean;
-}
-
-const SERVER_TRAINING_PACKAGES: Record<ServerTrainingPackageCode, ServerTrainingPackage> = {
-  paket_hemat: {
-    packageCode: 'paket_hemat',
-    packageName: 'Paket Hemat',
-    packagePrice: 1950000,
+const DEFAULT_FLAGSHIP_PACKAGES: TrainingPackageOption[] = [
+  {
+    code: 'paket_hemat',
+    name: 'Paket Hemat',
+    price: 1950000,
+    normalPrice: 3500000,
+    promoPrice: 1950000,
     includesLodging: false,
-    isCanonicalFlagship: true,
+    lodgingShortLabel: 'Tanpa fasilitas penginapan',
+    lodgingDetailLabel: 'Tanpa fasilitas penginapan hotel (akomodasi diatur secara mandiri oleh peserta)',
+    highlightLabel: 'Hemat Rp1.550.000',
+    ctaLabel: 'Pilih Paket Hemat',
+    accent: 'cyan',
+    confirmedFacilities: [],
   },
-  paket_premium: {
-    packageCode: 'paket_premium',
-    packageName: 'Paket Premium',
-    packagePrice: 2700000,
+  {
+    code: 'paket_premium',
+    name: 'Paket Premium',
+    price: 2700000,
+    normalPrice: 3500000,
+    promoPrice: 2700000,
     includesLodging: true,
-    isCanonicalFlagship: true,
+    lodgingShortLabel: 'Dengan fasilitas penginapan',
+    lodgingDetailLabel: 'Termasuk fasilitas penginapan di Hotel Grand Makmur, Jambi selama pelatihan',
+    highlightLabel: 'Hemat Rp800.000',
+    ctaLabel: 'Pilih Paket Premium',
+    accent: 'gold',
+    confirmedFacilities: [],
   },
+];
+
+type FirestoreRestValue = {
+  stringValue?: string;
+  integerValue?: string;
+  doubleValue?: number;
+  booleanValue?: boolean;
+  nullValue?: null;
+  timestampValue?: string;
+  arrayValue?: { values?: FirestoreRestValue[] };
+  mapValue?: { fields?: Record<string, FirestoreRestValue> };
 };
 
-function resolveServerTrainingPackage(
-  code: unknown,
-  programId: unknown,
-): ServerTrainingPackage | null {
-  const cleanProgramId = typeof programId === 'string' ? programId.trim() : '';
-  const isFlagship = !cleanProgramId || cleanProgramId === FLAGSHIP_PROGRAM_ID;
-
-  if (code === 'paket_hemat') return SERVER_TRAINING_PACKAGES.paket_hemat;
-  if (code === 'paket_premium') return SERVER_TRAINING_PACKAGES.paket_premium;
-
-  if (!isFlagship && typeof code === 'string') {
-    const cleanCode = code.trim();
-    if (/^[a-z0-9_-]{2,40}$/.test(cleanCode)) {
-      return {
-        packageCode: cleanCode,
-        packageName: '',
-        isCanonicalFlagship: false,
-      };
-    }
+function decodeFirestoreValue(val: FirestoreRestValue | undefined): unknown {
+  if (!val) return undefined;
+  if ('stringValue' in val) return val.stringValue;
+  if ('integerValue' in val) return Number(val.integerValue);
+  if ('doubleValue' in val) return Number(val.doubleValue);
+  if ('booleanValue' in val) return Boolean(val.booleanValue);
+  if ('nullValue' in val) return null;
+  if ('timestampValue' in val) return val.timestampValue;
+  if (val.arrayValue) {
+    return (val.arrayValue.values || []).map((item) => decodeFirestoreValue(item));
   }
-  return null;
+  if (val.mapValue) {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(val.mapValue.fields || {})) {
+      out[k] = decodeFirestoreValue(v);
+    }
+    return out;
+  }
+  return undefined;
+}
+
+async function fetchProgramFromFirestoreRest(programId: string): Promise<Program | null> {
+  if (!FIREBASE_PROJECT_ID || !/^[a-zA-Z0-9_-]{1,128}$/.test(programId)) {
+    return null;
+  }
+  try {
+    const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(FIREBASE_PROJECT_ID)}/databases/${encodeURIComponent(FIREBASE_DATABASE_ID)}/documents/programs/${encodeURIComponent(programId)}`;
+    const resp = await fetch(url);
+    if (!resp.ok) return null;
+    const data = (await resp.json()) as { fields?: Record<string, FirestoreRestValue> };
+    if (!data.fields) return null;
+    const decoded: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(data.fields)) {
+      decoded[k] = decodeFirestoreValue(v);
+    }
+    return { ...(decoded as unknown as Program), id: programId };
+  } catch {
+    return null;
+  }
+}
+
+function getServerPackagesForProgram(program: Program | null, programId: string): TrainingPackageOption[] {
+  const isFlagship = !programId || programId === FLAGSHIP_PROGRAM_ID;
+  if (program && Array.isArray(program.packages) && program.packages.length > 0) {
+    return program.packages.map((pkg) => {
+      // Ensure flagship packages seamlessly inherit Rp3.500.000 normalPrice if not yet saved by admin
+      if (isFlagship && typeof pkg.normalPrice !== 'number' && (pkg.code === 'paket_hemat' || pkg.code === 'paket_premium')) {
+        return {
+          ...pkg,
+          normalPrice: 3500000,
+          promoPrice: typeof pkg.promoPrice === 'number' ? pkg.promoPrice : pkg.price,
+        };
+      }
+      return pkg;
+    });
+  }
+  if (isFlagship) {
+    return DEFAULT_FLAGSHIP_PACKAGES;
+  }
+  const safePrice = Math.max(0, Number(program?.price) || 0);
+  return [
+    {
+      code: 'reguler',
+      name: safePrice === 0 ? 'Tiket Gratis' : 'Paket Reguler',
+      price: safePrice,
+      normalPrice: safePrice,
+      promoPrice: safePrice,
+      includesLodging: false,
+      lodgingShortLabel: program?.format === 'online' ? 'Pelatihan Online Interaktif' : 'Akses Penuh Pelatihan',
+      lodgingDetailLabel: 'Akses penuh sesi pelatihan',
+      highlightLabel: safePrice === 0 ? 'Gratis' : 'Akses Penuh',
+      ctaLabel: 'Daftar Program Ini',
+      accent: 'cyan',
+      confirmedFacilities: [],
+    },
+  ];
+}
+
+interface AuthoritativePriceQuote {
+  programId: string;
+  packageCode: string;
+  packageName: string;
+  packagePrice: number;
+  normalPrice: number;
+  promoPrice: number;
+  savings: number;
+  includesLodging: boolean;
+  pricingTier: 'early_bird' | 'normal';
+  isPromoActive: boolean;
+  promoCutoffIso: string | null;
+  invoiceExpiresAt: string;
+  serverNowMs: number;
+  serverNowIso: string;
+  promoConfig: ProgramPromoConfig;
+}
+
+async function resolveAuthoritativePackagePricing(
+  programIdInput: unknown,
+  packageCodeInput: unknown,
+  nowMsOverride?: number,
+): Promise<AuthoritativePriceQuote | null> {
+  const cleanProgramId =
+    typeof programIdInput === 'string' && programIdInput.trim().length > 0
+      ? programIdInput.trim()
+      : FLAGSHIP_PROGRAM_ID;
+  const cleanCode = typeof packageCodeInput === 'string' ? packageCodeInput.trim() : '';
+  if (!/^[a-z0-9_-]{2,40}$/.test(cleanCode)) {
+    return null;
+  }
+
+  const program = await fetchProgramFromFirestoreRest(cleanProgramId);
+  const effectiveProgram: Program | null =
+    program ||
+    (cleanProgramId === FLAGSHIP_PROGRAM_ID
+      ? ({
+          id: FLAGSHIP_PROGRAM_ID,
+          reservationHours: 48,
+          promoConfig: DEFAULT_JAMBI_PROMO_CONFIG,
+          packages: DEFAULT_FLAGSHIP_PACKAGES,
+        } as Program)
+      : null);
+
+  if (!effectiveProgram) {
+    return null;
+  }
+
+  const packages = getServerPackagesForProgram(effectiveProgram, cleanProgramId);
+  const matched = packages.find((pkg) => pkg.code === cleanCode);
+  if (!matched) {
+    return null;
+  }
+
+  const nowMs = typeof nowMsOverride === 'number' ? nowMsOverride : Date.now();
+  const promoState = evaluateProgramPromo(effectiveProgram, nowMs);
+  const resolved = resolvePackagePricing(matched, promoState);
+  const invoiceExpiresAt = computeInvoiceExpiresAt(
+    nowMs,
+    effectiveProgram.reservationHours || 48,
+    promoState,
+    resolved.isPromoApplied,
+  );
+
+  return {
+    programId: cleanProgramId,
+    packageCode: matched.code,
+    packageName: matched.name,
+    packagePrice: resolved.effectivePrice,
+    normalPrice: resolved.normalPrice,
+    promoPrice: resolved.promoPrice,
+    savings: resolved.savings,
+    includesLodging: Boolean(matched.includesLodging),
+    pricingTier: resolved.pricingTier,
+    isPromoActive: resolved.isPromoApplied,
+    promoCutoffIso: promoState.cutoffIso,
+    invoiceExpiresAt,
+    serverNowMs: nowMs,
+    serverNowIso: new Date(nowMs).toISOString(),
+    promoConfig: promoState.config,
+  };
 }
 
 let communityGate: CommunityGateConfig = readJsonFile<CommunityGateConfig>(COMMUNITY_FILE, {
@@ -518,12 +678,56 @@ async function startServer() {
     next();
   });
 
-  // 1. Health & Integration Status
+  // 1. Health, Server Time Sync & Integration Status
   app.get('/api/health', (_req, res) => {
     res.json({
       ok: true,
       service: 'SAKITA Smart Registration System',
       timestamp: new Date().toISOString(),
+    });
+  });
+
+  // Authoritative Server Clock (never cached; single source of time for countdown & promo cutoff)
+  app.get('/api/time', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    const nowMs = Date.now();
+    res.json({
+      serverNowMs: nowMs,
+      serverNowIso: new Date(nowMs).toISOString(),
+      timezone: 'Asia/Jakarta',
+    });
+  });
+
+  // Authoritative Server-Side Pricing Quote & Payment Window Check (never trusts client price)
+  app.post('/api/pricing/quote', rateLimit('pricing_quote', 60, 15 * 60 * 1000), async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const { programId, packageCode, transferDate } = req.body as Record<string, unknown>;
+    const quote = await resolveAuthoritativePackagePricing(programId, packageCode);
+    if (!quote) {
+      res.status(400).json({ error: 'Program atau pilihan paket tidak ditemukan.' });
+      return;
+    }
+    const transferDateEligible =
+      typeof transferDate === 'string' && transferDate.trim().length >= 10
+        ? isTransferDateWithinPromo(transferDate, quote.promoConfig)
+        : quote.isPromoActive;
+
+    res.json({
+      programId: quote.programId,
+      packageCode: quote.packageCode,
+      packageName: quote.packageName,
+      packagePrice: quote.packagePrice,
+      normalPrice: quote.normalPrice,
+      promoPrice: quote.promoPrice,
+      savings: quote.savings,
+      includesLodging: quote.includesLodging,
+      pricingTier: quote.pricingTier,
+      isPromoActive: quote.isPromoActive,
+      transferDateEligible,
+      promoCutoffIso: quote.promoCutoffIso,
+      invoiceExpiresAt: quote.invoiceExpiresAt,
+      serverNowMs: quote.serverNowMs,
+      serverNowIso: quote.serverNowIso,
     });
   });
 
@@ -601,8 +805,9 @@ async function startServer() {
     },
   );
 
-  // 2. Server-side Registration Initialization (rate-limited, validates package & derives canonical price)
-  app.post('/api/registration/init', rateLimit('reg_init', 20, 15 * 60 * 1000), (req, res) => {
+  // 2. Server-side Registration Initialization (rate-limited, validates package & derives canonical server-time price)
+  app.post('/api/registration/init', rateLimit('reg_init', 20, 15 * 60 * 1000), async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
     const { fullName, whatsapp, email, packageCode, programId } = req.body as Record<string, unknown>;
     if (typeof fullName !== 'string' || fullName.trim().length < 2 || fullName.trim().length > 140) {
       res.status(400).json({ error: 'Nama lengkap wajib diisi (2–140 karakter).' });
@@ -622,9 +827,9 @@ async function startServer() {
       return;
     }
 
-    // Strict server-side package validation — never trust any price submitted by the client
-    const resolvedPackage = resolveServerTrainingPackage(packageCode, programId);
-    if (!resolvedPackage) {
+    // Strict server-side package & Early Bird/Normal pricing validation — NEVER trust frontend price
+    const quote = await resolveAuthoritativePackagePricing(programId, packageCode);
+    if (!quote) {
       res.status(400).json({
         error: 'Pilihan paket pelatihan tidak valid. Silakan pilih paket yang tersedia.',
       });
@@ -638,15 +843,17 @@ async function startServer() {
       registrationId,
       accessToken,
       normalizedWhatsapp: normalizedWa,
-      packageCode: resolvedPackage.packageCode,
-      ...(resolvedPackage.isCanonicalFlagship
-        ? {
-            packageName: resolvedPackage.packageName,
-            packagePrice: resolvedPackage.packagePrice,
-            includesLodging: resolvedPackage.includesLodging,
-          }
-        : {}),
-      issuedAt: new Date().toISOString(),
+      packageCode: quote.packageCode,
+      packageName: quote.packageName,
+      packagePrice: quote.packagePrice,
+      normalPrice: quote.normalPrice,
+      promoDiscount: quote.savings,
+      includesLodging: quote.includesLodging,
+      pricingTier: quote.pricingTier,
+      isPromoActive: quote.isPromoActive,
+      invoiceExpiresAt: quote.invoiceExpiresAt,
+      serverNowMs: quote.serverNowMs,
+      issuedAt: quote.serverNowIso,
     });
   });
 

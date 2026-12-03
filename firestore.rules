@@ -83,7 +83,7 @@ service cloud.firestore {
           'registrationSeq', 'reservationHours', 'projectCount', 'targetRevenue',
           'status', 'isFeatured', 'facilities', 'curriculum',
           'bannerUrl', 'headline', 'subheadline', 'targetAudience',
-          'category', 'format', 'eventType', 'mentorIds', 'packages',
+          'category', 'format', 'eventType', 'mentorIds', 'packages', 'promoConfig',
           'daySchedules', 'whatsappGroupUrl', 'seoTitle', 'seoDescription',
           'createdAt', 'updatedAt'
         ])
@@ -121,6 +121,7 @@ service cloud.firestore {
         && (!('eventType' in data) || isValidString(data.eventType, 0, 80))
         && (!('mentorIds' in data) || (data.mentorIds is list && data.mentorIds.size() <= 20 && (data.mentorIds.size() == 0 || data.mentorIds[0] is string)))
         && (!('packages' in data) || (data.packages is list && data.packages.size() <= 6 && (data.packages.size() == 0 || data.packages[0] is map)))
+        && (!('promoConfig' in data) || (data.promoConfig is map && data.promoConfig.size() <= 20))
         && (!('daySchedules' in data) || (data.daySchedules is list && data.daySchedules.size() <= 14 && (data.daySchedules.size() == 0 || data.daySchedules[0] is map)))
         && (!('whatsappGroupUrl' in data) || (isValidString(data.whatsappGroupUrl, 0, 500) && (data.whatsappGroupUrl == '' || data.whatsappGroupUrl.matches('^https://.+'))))
         && (!('seoTitle' in data) || isValidString(data.seoTitle, 0, 180))
@@ -132,19 +133,19 @@ service cloud.firestore {
     function hasCanonicalPackageTuple(data) {
       return (
         data.programId == 'sakita-2026-batch-1'
+        && data.packagePrice is number
+        && data.packagePrice >= 0
+        && data.packagePrice <= 500000000
+        && data.amount == data.packagePrice
         && (
           (
             data.packageCode == 'paket_hemat'
             && data.packageName == 'Paket Hemat'
-            && data.packagePrice == 1950000
             && data.includesLodging == false
-            && data.amount == 1950000
           ) || (
             data.packageCode == 'paket_premium'
             && data.packageName == 'Paket Premium'
-            && data.packagePrice == 2700000
             && data.includesLodging == true
-            && data.amount == 2700000
           )
         )
       ) || (
@@ -175,6 +176,13 @@ service cloud.firestore {
       );
     }
 
+    function hasValidOptionalPricingFields(data) {
+      return (!('pricingTier' in data) || data.pricingTier in ['early_bird', 'normal'])
+        && (!('normalPrice' in data) || (data.normalPrice is number && data.normalPrice >= 0 && data.normalPrice <= 500000000))
+        && (!('promoDiscount' in data) || (data.promoDiscount is number && data.promoDiscount >= 0 && data.promoDiscount <= 500000000))
+        && (!('invoiceExpiresAt' in data) || isValidString(data.invoiceExpiresAt, 0, 40));
+    }
+
     function isValidRegistration(data) {
       return data.keys().hasAll([
           'id', 'registrationNumber', 'accessToken', 'programId', 'programName',
@@ -189,6 +197,7 @@ service cloud.firestore {
           'city', 'province', 'aiExperience', 'expectations',
           'registrationStatus', 'paymentStatus', 'amount',
           'packageCode', 'packageName', 'packagePrice', 'includesLodging',
+          'pricingTier', 'normalPrice', 'promoDiscount', 'invoiceExpiresAt',
           'rejectionReason', 'reservationExpiresAt', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.id) && data.id.size() >= 16
@@ -210,6 +219,7 @@ service cloud.firestore {
         && data.paymentStatus in ['belum_unggah', 'menunggu_verifikasi', 'lunas', 'ditolak', 'minta_bukti_ulang', 'daftar_tunggu']
         && data.amount is number && data.amount >= 0 && data.amount <= 500000000
         && hasValidOptionalPackageFields(data)
+        && hasValidOptionalPricingFields(data)
         && isValidString(data.rejectionReason, 0, 500)
         && isValidString(data.reservationExpiresAt, 0, 40)
         && data.createdAt is timestamp
@@ -228,6 +238,7 @@ service cloud.firestore {
           'programName', 'programDates', 'programLocation', 'fullName',
           'institution', 'amount',
           'packageCode', 'packageName', 'packagePrice', 'includesLodging',
+          'pricingTier', 'normalPrice', 'promoDiscount', 'invoiceExpiresAt',
           'registrationStatus', 'paymentStatus',
           'rejectionReason', 'reservationExpiresAt', 'createdAt', 'updatedAt'
         ])
@@ -242,6 +253,7 @@ service cloud.firestore {
         && isValidString(data.institution, 2, 180)
         && data.amount is number && data.amount >= 0 && data.amount <= 500000000
         && hasValidOptionalPackageFields(data)
+        && hasValidOptionalPricingFields(data)
         && data.registrationStatus in ['pending_payment', 'active', 'waitlist', 'cancelled', 'expired']
         && data.paymentStatus in ['belum_unggah', 'menunggu_verifikasi', 'lunas', 'ditolak', 'minta_bukti_ulang', 'daftar_tunggu']
         && isValidString(data.rejectionReason, 0, 500)
@@ -261,6 +273,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'id', 'registrationId', 'registrationNumber', 'accessToken', 'programId',
           'packageCode', 'packageName',
+          'pricingTierAtPayment', 'expectedAmountAtPayment', 'paidWithinPromoWindow',
           'senderName', 'senderBank', 'transferDate', 'transferAmount',
           'proofFilePath', 'proofFileName', 'proofMimeType',
           'verificationStatus', 'verifiedBy', 'verifiedAt', 'rejectionReason',
@@ -273,6 +286,9 @@ service cloud.firestore {
         && isValidId(data.programId)
         && (!('packageCode' in data) || (isValidString(data.packageCode, 2, 40) && data.packageCode.matches('^[a-z0-9_\\-]+$')))
         && (!('packageName' in data) || isValidString(data.packageName, 2, 80))
+        && (!('pricingTierAtPayment' in data) || data.pricingTierAtPayment in ['early_bird', 'normal'])
+        && (!('expectedAmountAtPayment' in data) || (data.expectedAmountAtPayment is number && data.expectedAmountAtPayment >= 0 && data.expectedAmountAtPayment <= 500000000))
+        && (!('paidWithinPromoWindow' in data) || data.paidWithinPromoWindow is bool)
         && isValidString(data.senderName, 2, 140)
         && isValidString(data.senderBank, 2, 100)
         && isValidString(data.transferDate, 8, 30)
@@ -585,13 +601,30 @@ service cloud.firestore {
         && (
           isAdmin()
           || (
-            // Action: Participant submits transfer proof (cannot bypass to 'lunas', cannot overwrite terminal states or package/price)
+            // Action: Participant submits transfer proof (cannot bypass to 'lunas', cannot lower invoice amount)
             existing().paymentStatus in ['belum_unggah', 'minta_bukti_ulang', 'ditolak']
             && existing().registrationStatus != 'cancelled'
             && incoming().paymentStatus == 'menunggu_verifikasi'
             && incoming().registrationStatus == 'active'
             && incoming().rejectionReason == ''
-            && incoming().diff(existing()).affectedKeys().hasOnly(['paymentStatus', 'registrationStatus', 'reservationExpiresAt', 'rejectionReason', 'updatedAt'])
+            && incoming().amount >= existing().amount
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'paymentStatus', 'registrationStatus', 'reservationExpiresAt', 'rejectionReason',
+              'amount', 'packagePrice', 'pricingTier', 'normalPrice', 'promoDiscount', 'invoiceExpiresAt', 'updatedAt'
+            ])
+          )
+          || (
+            // Action: Automatic upward-only re-pricing when unpaid Early Bird invoice expires -> Normal price
+            existing().paymentStatus in ['belum_unggah', 'minta_bukti_ulang', 'ditolak']
+            && existing().registrationStatus != 'cancelled'
+            && incoming().paymentStatus == existing().paymentStatus
+            && incoming().registrationStatus == existing().registrationStatus
+            && incoming().pricingTier == 'normal'
+            && incoming().promoDiscount == 0
+            && incoming().amount >= existing().amount
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'amount', 'packagePrice', 'pricingTier', 'normalPrice', 'promoDiscount', 'invoiceExpiresAt', 'updatedAt'
+            ])
           )
         );
       allow delete: if isValidId(registrationId) && isAdmin();
@@ -625,13 +658,30 @@ service cloud.firestore {
         && (
           isAdmin()
           || (
-            // Action: Sync ticket status on transfer proof submission
+            // Action: Sync ticket status on transfer proof submission (cannot lower invoice amount)
             existing().paymentStatus in ['belum_unggah', 'minta_bukti_ulang', 'ditolak']
             && existing().registrationStatus != 'cancelled'
             && incoming().paymentStatus == 'menunggu_verifikasi'
             && incoming().registrationStatus == 'active'
             && incoming().rejectionReason == ''
-            && incoming().diff(existing()).affectedKeys().hasOnly(['paymentStatus', 'registrationStatus', 'reservationExpiresAt', 'rejectionReason', 'updatedAt'])
+            && incoming().amount >= existing().amount
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'paymentStatus', 'registrationStatus', 'reservationExpiresAt', 'rejectionReason',
+              'amount', 'packagePrice', 'pricingTier', 'normalPrice', 'promoDiscount', 'invoiceExpiresAt', 'updatedAt'
+            ])
+          )
+          || (
+            // Action: Sync ticket upward-only re-pricing when unpaid Early Bird invoice expires -> Normal price
+            existing().paymentStatus in ['belum_unggah', 'minta_bukti_ulang', 'ditolak']
+            && existing().registrationStatus != 'cancelled'
+            && incoming().paymentStatus == existing().paymentStatus
+            && incoming().registrationStatus == existing().registrationStatus
+            && incoming().pricingTier == 'normal'
+            && incoming().promoDiscount == 0
+            && incoming().amount >= existing().amount
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'amount', 'packagePrice', 'pricingTier', 'normalPrice', 'promoDiscount', 'invoiceExpiresAt', 'updatedAt'
+            ])
           )
         );
       allow delete: if isValidToken(accessToken) && isAdmin();

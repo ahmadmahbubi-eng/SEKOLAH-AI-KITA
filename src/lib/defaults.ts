@@ -15,6 +15,10 @@ import type {
   TrainingPackageOption,
   WebsiteSettings,
 } from '../types';
+import {
+  DEFAULT_JAMBI_PROMO_CONFIG,
+  resolvePackagePricing,
+} from './pricing';
 
 export const PACKAGE_LEARNING_BENEFITS: string[] = [
   '4 hari pelatihan intensif',
@@ -29,10 +33,12 @@ export const TRAINING_PACKAGES: Record<TrainingPackageCode, TrainingPackageOptio
     code: 'paket_hemat',
     name: 'Paket Hemat',
     price: 1950000,
+    normalPrice: 3500000,
+    promoPrice: 1950000,
     includesLodging: false,
     lodgingShortLabel: 'Tanpa fasilitas penginapan',
     lodgingDetailLabel: 'Tanpa fasilitas penginapan hotel (akomodasi diatur secara mandiri oleh peserta)',
-    highlightLabel: 'Hemat Rp750.000',
+    highlightLabel: 'Tanpa Penginapan',
     ctaLabel: 'Pilih Paket Hemat',
     accent: 'cyan',
     confirmedFacilities: [
@@ -47,10 +53,12 @@ export const TRAINING_PACKAGES: Record<TrainingPackageCode, TrainingPackageOptio
     code: 'paket_premium',
     name: 'Paket Premium',
     price: 2700000,
+    normalPrice: 3500000,
+    promoPrice: 2700000,
     includesLodging: true,
     lodgingShortLabel: 'Dengan fasilitas penginapan',
     lodgingDetailLabel: 'Termasuk fasilitas penginapan di Hotel Grand Makmur, Jambi selama pelatihan',
-    highlightLabel: 'Kenyamanan lebih lengkap',
+    highlightLabel: 'Termasuk Penginapan Hotel',
     ctaLabel: 'Pilih Paket Premium',
     accent: 'gold',
     confirmedFacilities: [
@@ -108,7 +116,36 @@ export function getTrainingPackageByCode(
 export function getProgramPackages(program?: Program | null): TrainingPackageOption[] {
   if (!program) return TRAINING_PACKAGE_LIST;
   if (Array.isArray(program.packages) && program.packages.length > 0) {
-    return program.packages;
+    // Hydrate flagship Jambi Firestore packages if normalPrice/promoPrice haven't been saved yet
+    if (program.id === DEFAULT_PROGRAM.id) {
+      return program.packages.map((pkg) => {
+        const canonical = TRAINING_PACKAGES[pkg.code];
+        const normalPrice =
+          typeof pkg.normalPrice === 'number' && pkg.normalPrice > 0
+            ? pkg.normalPrice
+            : canonical?.normalPrice ?? 3500000;
+        const promoPrice =
+          typeof pkg.promoPrice === 'number' && pkg.promoPrice >= 0
+            ? pkg.promoPrice
+            : canonical?.promoPrice ?? pkg.price;
+        return {
+          ...pkg,
+          normalPrice,
+          promoPrice,
+        };
+      });
+    }
+    return program.packages.map((pkg) => ({
+      ...pkg,
+      normalPrice:
+        typeof pkg.normalPrice === 'number' && pkg.normalPrice >= 0
+          ? pkg.normalPrice
+          : Math.max(0, Number(pkg.price) || 0),
+      promoPrice:
+        typeof pkg.promoPrice === 'number' && pkg.promoPrice >= 0
+          ? pkg.promoPrice
+          : Math.max(0, Number(pkg.price) || 0),
+    }));
   }
   // Flagship Jambi bootcamp preserves canonical Paket Hemat & Paket Premium
   if (program.id === DEFAULT_PROGRAM.id) {
@@ -122,6 +159,8 @@ export function getProgramPackages(program?: Program | null): TrainingPackageOpt
       code: 'reguler',
       name: safePrice === 0 ? 'Tiket Gratis' : 'Paket Reguler',
       price: safePrice,
+      normalPrice: safePrice,
+      promoPrice: safePrice,
       includesLodging: false,
       lodgingShortLabel: isOnline ? 'Pelatihan Online Interaktif' : 'Akses Penuh Pelatihan',
       lodgingDetailLabel: isOnline
@@ -142,10 +181,10 @@ export function getProgramPackages(program?: Program | null): TrainingPackageOpt
   ];
 }
 
-export function getProgramStartingPrice(program?: Program | null): number {
+export function getProgramStartingPrice(program?: Program | null, nowMs: number = Date.now()): number {
   const pkgs = getProgramPackages(program);
   if (pkgs.length === 0) return Math.max(0, Number(program?.price) || 0);
-  return Math.min(...pkgs.map((p) => Math.max(0, Number(p.price) || 0)));
+  return Math.min(...pkgs.map((p) => resolvePackagePricing(p, program, nowMs).effectivePrice));
 }
 
 export function getProgramFormatLabel(format?: Program['format']): string {
@@ -427,6 +466,7 @@ export const DEFAULT_PROGRAM: Program = {
   eventType: 'Bootcamp Intensif',
   mentorIds: ['ahmad-mahbubi-an', 'bunda-yasir'],
   packages: TRAINING_PACKAGE_LIST,
+  promoConfig: DEFAULT_JAMBI_PROMO_CONFIG,
   facilities: INITIAL_FACILITIES,
   curriculum: INITIAL_PROJECTS,
 };

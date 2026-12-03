@@ -1,22 +1,25 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   CheckCircle2,
   ExternalLink,
   FileText,
   Loader2,
   RefreshCw,
+  ShieldCheck,
   X,
   XCircle,
   ZoomIn,
 } from 'lucide-react';
 import { useToast } from '../../context/ToastContext';
-import { getParticipantPackageInfo } from '../../lib/defaults';
+import { getParticipantPackageInfo, getTrainingPackageByCode } from '../../lib/defaults';
 import {
   formatRupiah,
   formatTimestampID,
   formatWhatsappDisplay,
   getPaymentStatusMeta,
 } from '../../lib/format';
+import { assessPaymentForVerification } from '../../lib/pricing';
 import { fetchAdminProofObjectUrl, verifyPaymentAction } from '../../lib/sakitaService';
 import type { Payment, Program, Registration } from '../../types';
 
@@ -67,7 +70,22 @@ export function AdminVerification({ programs, registrations, payments }: AdminVe
           packageName: selectedPayment.packageName,
         })
       : null;
-  const expectedAmount = selectedReg?.amount ?? selectedProgram?.price ?? 0;
+  const matchedPkgOption = selectedProgram
+    ? getTrainingPackageByCode(
+        selectedReg?.packageCode ?? selectedPayment?.packageCode,
+        selectedProgram,
+      )
+    : null;
+  const pricingAssessment = selectedPayment
+    ? assessPaymentForVerification(
+        selectedPayment,
+        selectedReg,
+        matchedPkgOption,
+        selectedProgram,
+      )
+    : null;
+  const expectedAmount =
+    pricingAssessment?.expectedAmount ?? selectedReg?.amount ?? selectedProgram?.price ?? 0;
 
   // Fetch private proof file securely with Admin Firebase ID token
   useEffect(() => {
@@ -280,13 +298,93 @@ export function AdminVerification({ programs, registrations, payments }: AdminVe
                   <p className="font-mono text-xl font-bold text-slate-900 tabular-nums">
                     {formatRupiah(selectedPayment.transferAmount)}
                   </p>
-                  {expectedAmount > 0 && selectedPayment.transferAmount !== expectedAmount && (
-                    <p className="text-xs font-semibold text-amber-600">
-                      Selisih dari tagihan paket ({formatRupiah(expectedAmount)})
+                  {pricingAssessment && pricingAssessment.remainingBalance > 0 && (
+                    <p className="text-xs font-semibold text-amber-700">
+                      Sisa tagihan: {formatRupiah(pricingAssessment.remainingBalance)}
                     </p>
                   )}
                 </div>
               </div>
+
+              {/* Early Bird / Normal Pricing & Remaining Balance Verification Card */}
+              {pricingAssessment && (
+                <div
+                  className={`rounded-xl border p-4 text-xs ${
+                    pricingAssessment.tone === 'emerald'
+                      ? 'border-emerald-200 bg-emerald-50/70 text-emerald-950'
+                      : pricingAssessment.tone === 'amber'
+                        ? 'border-amber-200 bg-amber-50/80 text-amber-950'
+                        : pricingAssessment.tone === 'rose'
+                          ? 'border-rose-200 bg-rose-50/80 text-rose-950'
+                          : 'border-slate-200 bg-slate-50 text-slate-900'
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="inline-flex items-center gap-1.5 font-semibold">
+                      {pricingAssessment.tone === 'emerald' ? (
+                        <ShieldCheck className="h-4 w-4 text-emerald-600" />
+                      ) : (
+                        <AlertTriangle
+                          className={`h-4 w-4 ${
+                            pricingAssessment.tone === 'rose' ? 'text-rose-600' : 'text-amber-600'
+                          }`}
+                        />
+                      )}
+                      <span>{pricingAssessment.badgeLabel}</span>
+                    </div>
+                    <span className="font-mono text-[11px] font-semibold uppercase">
+                      Tarif Berlaku:{' '}
+                      {pricingAssessment.pricingTierApplied === 'early_bird'
+                        ? 'Early Bird'
+                        : 'Harga Normal'}
+                    </span>
+                  </div>
+                  <p className="mt-1.5 leading-relaxed opacity-90">
+                    {pricingAssessment.explanation}
+                  </p>
+
+                  <div className="mt-3 grid grid-cols-1 gap-2.5 border-t border-current/10 pt-3 sm:grid-cols-3">
+                    <div className="rounded-lg bg-white/80 px-3 py-2">
+                      <span className="text-[11px] text-slate-500">Tagihan Berlaku</span>
+                      <p className="mt-0.5 font-mono text-sm font-bold text-slate-900 tabular-nums">
+                        {formatRupiah(pricingAssessment.expectedAmount)}
+                      </p>
+                    </div>
+                    <div className="rounded-lg bg-white/80 px-3 py-2">
+                      <span className="text-[11px] text-slate-500">Pembayaran Diterima</span>
+                      <p className="mt-0.5 font-mono text-sm font-bold text-slate-900 tabular-nums">
+                        {formatRupiah(pricingAssessment.transferAmount)}
+                      </p>
+                    </div>
+                    <div className="rounded-lg bg-white/80 px-3 py-2">
+                      <span className="text-[11px] text-slate-500">
+                        {pricingAssessment.overpayment > 0 ? 'Kelebihan Bayar' : 'Sisa Tagihan'}
+                      </span>
+                      <p
+                        className={`mt-0.5 font-mono text-sm font-bold tabular-nums ${
+                          pricingAssessment.remainingBalance > 0
+                            ? 'text-rose-700'
+                            : 'text-emerald-700'
+                        }`}
+                      >
+                        {pricingAssessment.remainingBalance > 0
+                          ? formatRupiah(pricingAssessment.remainingBalance)
+                          : pricingAssessment.overpayment > 0
+                            ? `+ ${formatRupiah(pricingAssessment.overpayment)}`
+                            : 'Rp0 (Penuh)'}
+                      </p>
+                    </div>
+                  </div>
+
+                  {pricingAssessment.remainingBalance > 0 && (
+                    <p className="mt-2.5 text-[11px] opacity-85">
+                      Catatan: Pembayaran yang sudah masuk tetap dicatat dan tidak dihapus. Gunakan
+                      tombol <strong>Minta Bukti Ulang</strong> untuk meminta pelunasan sisa tagihan
+                      sebesar {formatRupiah(pricingAssessment.remainingBalance)}.
+                    </p>
+                  )}
+                </div>
+              )}
 
               {/* Transfer + Participant Info */}
               <div className="grid grid-cols-1 gap-4 rounded-xl bg-slate-50 p-4 text-xs sm:grid-cols-2">

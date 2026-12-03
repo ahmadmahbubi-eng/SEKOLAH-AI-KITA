@@ -55,6 +55,15 @@ import type {
 } from '../types';
 
 import { normalizeWhatsappID } from './format';
+import {
+  computeInvoiceExpiresAt,
+  DEFAULT_INACTIVE_PROMO_CONFIG,
+  evaluateInvoiceValidity,
+  getProgramPromoConfig,
+  isTransferDateWithinPromo,
+  resolvePackagePricing,
+} from './pricing';
+import { getSyncedNowMs, syncServerClock } from './serverClock';
 
 function randomHex(byteLength: number): string {
   const bytes = new Uint8Array(byteLength);
@@ -780,11 +789,19 @@ export async function createRegistrationTransaction(
     throw new Error('Format alamat email tidak valid.');
   }
 
-  // Try Express backend initializer first; seamlessly fall back to Web Crypto when served statically
+  // Try Express backend initializer first (authoritative server pricing & clock); seamlessly fall back on static hosts
   let registrationId = `reg_${randomHex(12)}`;
   let accessToken = randomHex(24);
   let normalizedWhatsapp = localNormalizedWa;
   let validatedPackageCode = requestedPackageCode;
+  let serverPricingQuote: {
+    packagePrice: number;
+    normalPrice: number;
+    promoDiscount: number;
+    pricingTier: 'early_bird' | 'normal';
+    invoiceExpiresAt: string;
+    serverNowMs: number;
+  } | null = null;
 
   try {
     const initResp = await fetch('/api/registration/init', {
@@ -804,6 +821,12 @@ export async function createRegistrationTransaction(
         accessToken?: string;
         normalizedWhatsapp?: string;
         packageCode?: string;
+        packagePrice?: number;
+        normalPrice?: number;
+        promoDiscount?: number;
+        pricingTier?: 'early_bird' | 'normal';
+        invoiceExpiresAt?: string;
+        serverNowMs?: number;
         error?: string;
       };
       if (!initResp.ok) {
@@ -816,6 +839,20 @@ export async function createRegistrationTransaction(
       }
       if (initData.packageCode && isValidTrainingPackageCode(initData.packageCode)) {
         validatedPackageCode = initData.packageCode;
+      }
+      if (
+        typeof initData.packagePrice === 'number' &&
+        typeof initData.normalPrice === 'number' &&
+        (initData.pricingTier === 'early_bird' || initData.pricingTier === 'normal')
+      ) {
+        serverPricingQuote = {
+          packagePrice: initData.packagePrice,
+          normalPrice: initData.normalPrice,
+          promoDiscount: Number(initData.promoDiscount || 0),
+          pricingTier: initData.pricingTier,
+          invoiceExpiresAt: initData.invoiceExpiresAt || '',
+          serverNowMs: Number(initData.serverNowMs || getSyncedNowMs()),
+        };
       }
     }
   } catch (err) {
@@ -854,13 +891,37 @@ export async function createRegistrationTransaction(
         throw new Error('Pilihan paket pelatihan tidak ditemukan pada program ini.');
       }
 
+      // Authoritative pricing calculation (server quote takes priority; synced clock fallback for static hosting)
+      const effectiveNowMs = serverPricingQuote?.serverNowMs ?? getSyncedNowMs();
+      const localResolved = resolvePackagePricing(canonicalPackage, prog, effectiveNowMs);
+      const finalAmount = serverPricingQuote
+        ? serverPricingQuote.packagePrice
+        : localResolved.effectivePrice;
+      const finalNormalPrice = serverPricingQuote
+        ? serverPricingQuote.normalPrice
+        : localResolved.normalPrice;
+      const finalPromoDiscount = serverPricingQuote
+        ? serverPricingQuote.promoDiscount
+        : localResolved.savings;
+      const finalPricingTier: 'early_bird' | 'normal' = serverPricingQuote
+        ? serverPricingQuote.pricingTier
+        : localResolved.pricingTier;
+      const finalInvoiceExpiresAt =
+        serverPricingQuote?.invoiceExpiresAt ||
+        computeInvoiceExpiresAt(
+          effectiveNowMs,
+          prog.reservationHours || 48,
+          localResolved.promo,
+          localResolved.isPromoApplied,
+        );
+
       const remaining = Math.max(0, prog.quota - prog.confirmedCount - prog.reservedCount);
       const isWaitlist = remaining <= 0 || Boolean(input.joinWaitlistIfFull);
       const nextSeq = (prog.registrationSeq || 0) + 1;
       const year = (prog.startDateIso || '2026').slice(0, 4);
       const registrationNumber = `SAKITA-${year}-${String(nextSeq).padStart(4, '0')}`;
 
-      const nowIso = new Date().toISOString();
+      const nowIso = new Date(effectiveNowMs).toISOString();
       const registration: Registration = {
         id: registrationId,
         registrationNumber,
@@ -879,11 +940,15 @@ export async function createRegistrationTransaction(
         expectations: input.expectations.trim().slice(0, 1000),
         registrationStatus: isWaitlist ? 'waitlist' : 'pending_payment',
         paymentStatus: isWaitlist ? 'daftar_tunggu' : 'belum_unggah',
-        amount: canonicalPackage.price,
+        amount: finalAmount,
         packageCode: canonicalPackage.code,
         packageName: canonicalPackage.name,
-        packagePrice: canonicalPackage.price,
+        packagePrice: finalAmount,
         includesLodging: canonicalPackage.includesLodging,
+        pricingTier: finalPricingTier,
+        normalPrice: finalNormalPrice,
+        promoDiscount: finalPromoDiscount,
+        invoiceExpiresAt: isWaitlist ? '' : finalInvoiceExpiresAt,
         rejectionReason: '',
         reservationExpiresAt: '',
         createdAt: serverTimestamp(),
@@ -900,11 +965,15 @@ export async function createRegistrationTransaction(
         programLocation: prog.location,
         fullName: registration.fullName,
         institution: registration.institution,
-        amount: canonicalPackage.price,
+        amount: finalAmount,
         packageCode: canonicalPackage.code,
         packageName: canonicalPackage.name,
-        packagePrice: canonicalPackage.price,
+        packagePrice: finalAmount,
         includesLodging: canonicalPackage.includesLodging,
+        pricingTier: finalPricingTier,
+        normalPrice: finalNormalPrice,
+        promoDiscount: finalPromoDiscount,
+        invoiceExpiresAt: isWaitlist ? '' : finalInvoiceExpiresAt,
         registrationStatus: registration.registrationStatus,
         paymentStatus: registration.paymentStatus,
         rejectionReason: '',
@@ -934,6 +1003,125 @@ export async function createRegistrationTransaction(
       throw error;
     }
     handleFirestoreError(error, OperationType.WRITE, `registrations/${registrationId}`);
+  }
+}
+
+/**
+ * Scenario C enforcement: When an unpaid Early Bird invoice expires after the promo deadline,
+ * atomically re-prices the registration & ticket upward to the authoritative Normal price.
+ * Never mutates already-verified (LUNAS) or under-verification records.
+ */
+export async function refreshExpiredInvoiceToNormalPrice(accessToken: string): Promise<{
+  updated: boolean;
+  ticket: RegistrationTicket | null;
+  previousAmount?: number;
+  newAmount?: number;
+}> {
+  const syncedNowMs = await syncServerClock(true);
+  const ticketRef = doc(db, 'registration_tickets', accessToken);
+  const initialSnap = await getDoc(ticketRef);
+  if (!initialSnap.exists()) {
+    return { updated: false, ticket: null };
+  }
+  const initialTicket = initialSnap.data() as RegistrationTicket;
+  if (
+    initialTicket.paymentStatus === 'lunas' ||
+    initialTicket.paymentStatus === 'menunggu_verifikasi' ||
+    initialTicket.paymentStatus === 'daftar_tunggu' ||
+    initialTicket.registrationStatus === 'cancelled'
+  ) {
+    return { updated: false, ticket: initialTicket };
+  }
+
+  // Consult server authoritative quote if backend is reachable
+  let serverQuote: { normalPrice: number; serverNowMs: number } | null = null;
+  try {
+    const resp = await fetch('/api/pricing/quote', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        programId: initialTicket.programId,
+        packageCode: initialTicket.packageCode || 'paket_hemat',
+      }),
+    });
+    if (resp.ok && isJsonResponse(resp)) {
+      const data = (await resp.json()) as { normalPrice?: number; serverNowMs?: number };
+      if (typeof data.normalPrice === 'number') {
+        serverQuote = {
+          normalPrice: data.normalPrice,
+          serverNowMs: Number(data.serverNowMs || syncedNowMs),
+        };
+      }
+    }
+  } catch {
+    // Fallback to synced clock + live Firestore program doc
+  }
+
+  const effectiveNowMs = serverQuote?.serverNowMs ?? syncedNowMs;
+  const programRef = doc(db, 'programs', initialTicket.programId);
+  const regRef = doc(db, 'registrations', initialTicket.registrationId);
+
+  try {
+    return await runTransaction(db, async (tx) => {
+      const [progSnap, tSnap] = await Promise.all([tx.get(programRef), tx.get(ticketRef)]);
+      if (!progSnap.exists() || !tSnap.exists()) {
+        return { updated: false, ticket: null };
+      }
+      const prog = normalizeLegacyProgramDates({ ...(progSnap.data() as Program), id: progSnap.id });
+      const ticket = tSnap.data() as RegistrationTicket;
+
+      if (
+        ticket.paymentStatus === 'lunas' ||
+        ticket.paymentStatus === 'menunggu_verifikasi' ||
+        ticket.paymentStatus === 'daftar_tunggu' ||
+        ticket.registrationStatus === 'cancelled'
+      ) {
+        return { updated: false, ticket };
+      }
+
+      const pkg = getTrainingPackageByCode(ticket.packageCode, prog);
+      const validity = evaluateInvoiceValidity(ticket, pkg, prog, effectiveNowMs);
+      if (!validity.isExpiredEarlyBird) {
+        return { updated: false, ticket };
+      }
+
+      const normalPrice = Math.max(
+        ticket.amount,
+        serverQuote?.normalPrice ?? validity.requiredNormalPrice,
+      );
+      const ttlHours = prog.reservationHours || 48;
+      const nextInvoiceExpiresAt = new Date(effectiveNowMs + ttlHours * 3600 * 1000).toISOString();
+
+      const pricePatch = {
+        amount: normalPrice,
+        packagePrice: normalPrice,
+        pricingTier: 'normal' as const,
+        normalPrice,
+        promoDiscount: 0,
+        invoiceExpiresAt: nextInvoiceExpiresAt,
+        updatedAt: serverTimestamp(),
+      };
+
+      tx.update(regRef, pricePatch);
+      tx.update(ticketRef, pricePatch);
+
+      return {
+        updated: true,
+        previousAmount: ticket.amount,
+        newAmount: normalPrice,
+        ticket: {
+          ...ticket,
+          amount: normalPrice,
+          packagePrice: normalPrice,
+          pricingTier: 'normal',
+          normalPrice,
+          promoDiscount: 0,
+          invoiceExpiresAt: nextInvoiceExpiresAt,
+        },
+      };
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `registration_tickets/${accessToken}`);
   }
 }
 
@@ -1040,6 +1228,8 @@ export interface SubmitPaymentProofInput {
 export async function submitPaymentProofTransaction(input: SubmitPaymentProofInput): Promise<{
   paymentId: string;
   reservationExpiresAt: string;
+  effectiveExpectedAmount: number;
+  repricedToNormal: boolean;
 }> {
   const paymentId = makeClientId('pay');
   const programRef = doc(db, 'programs', input.programId);
@@ -1050,6 +1240,47 @@ export async function submitPaymentProofTransaction(input: SubmitPaymentProofInp
   let reservationExpiresAt = '';
   let resolvedPackageName = input.packageName;
   let resolvedIncludesLodging = input.includesLodging;
+  let effectiveExpectedAmount = input.amount;
+  let repricedToNormal = false;
+
+  // Consult server pricing oracle first so backend clock & transfer-date check are authoritative
+  let serverCheck: {
+    serverNowMs: number;
+    normalPrice: number;
+    promoPrice: number;
+    transferDateEligible: boolean;
+  } | null = null;
+  try {
+    const resp = await fetch('/api/pricing/quote', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        programId: input.programId,
+        packageCode: input.packageCode || 'paket_hemat',
+        transferDate: input.transferDate,
+      }),
+    });
+    if (resp.ok && isJsonResponse(resp)) {
+      const data = (await resp.json()) as {
+        serverNowMs?: number;
+        normalPrice?: number;
+        promoPrice?: number;
+        transferDateEligible?: boolean;
+      };
+      if (typeof data.normalPrice === 'number') {
+        serverCheck = {
+          serverNowMs: Number(data.serverNowMs || getSyncedNowMs()),
+          normalPrice: data.normalPrice,
+          promoPrice: Number(data.promoPrice ?? data.normalPrice),
+          transferDateEligible: Boolean(data.transferDateEligible),
+        };
+      }
+    }
+  } catch {
+    // Fallback to synced clock + live Firestore program doc
+  }
+
+  const effectiveNowMs = serverCheck?.serverNowMs ?? getSyncedNowMs();
 
   try {
     await runTransaction(db, async (tx) => {
@@ -1060,7 +1291,7 @@ export async function submitPaymentProofTransaction(input: SubmitPaymentProofInp
         throw new Error('Data program atau pendaftaran tidak ditemukan.');
       }
 
-      const prog = progSnap.data() as Program;
+      const prog = normalizeLegacyProgramDates({ ...(progSnap.data() as Program), id: progSnap.id });
       const ticket = ticketSnap.data() as RegistrationTicket;
 
       if (ticket.paymentStatus === 'lunas') {
@@ -1084,7 +1315,7 @@ export async function submitPaymentProofTransaction(input: SubmitPaymentProofInp
       }
 
       const ttlHours = prog.reservationHours || 48;
-      reservationExpiresAt = new Date(Date.now() + ttlHours * 3600 * 1000).toISOString();
+      reservationExpiresAt = new Date(effectiveNowMs + ttlHours * 3600 * 1000).toISOString();
 
       const pkgFromTicket = getTrainingPackageByCode(ticket.packageCode ?? input.packageCode, prog);
       const resolvedCode = pkgFromTicket?.code || ticket.packageCode || input.packageCode;
@@ -1098,6 +1329,46 @@ export async function submitPaymentProofTransaction(input: SubmitPaymentProofInp
         resolvedPackageName = ticket.packageName;
       }
 
+      // Evaluate Early Bird vs Normal eligibility based on verifiable transferDate (Scenarios C & D)
+      const promoConfig = getProgramPromoConfig(prog);
+      const validity = evaluateInvoiceValidity(ticket, pkgFromTicket, prog, effectiveNowMs);
+      const transferWithinPromo = serverCheck
+        ? serverCheck.transferDateEligible
+        : isTransferDateWithinPromo(input.transferDate, promoConfig);
+
+      const pkgNormalPrice = Math.max(
+        ticket.amount,
+        serverCheck?.normalPrice ?? validity.requiredNormalPrice,
+      );
+      const pkgPromoPrice = serverCheck?.promoPrice ?? ticket.amount;
+
+      let pricingTierAtPayment: 'early_bird' | 'normal' =
+        ticket.pricingTier === 'early_bird' ? 'early_bird' : 'normal';
+      let expectedAmountAtPayment = ticket.amount;
+      let invoicePriceUpgrade: Record<string, unknown> = {};
+
+      // Scenario C: Early Bird expired AND transfer was made AFTER promo deadline -> upgrade bill to Normal price
+      // (Never delete or reject the transfer proof; record actual transferAmount so admin sees exact remaining balance!)
+      if (validity.isExpiredEarlyBird && !transferWithinPromo) {
+        pricingTierAtPayment = 'normal';
+        expectedAmountAtPayment = pkgNormalPrice;
+        repricedToNormal = pkgNormalPrice > ticket.amount;
+        invoicePriceUpgrade = {
+          amount: pkgNormalPrice,
+          packagePrice: pkgNormalPrice,
+          pricingTier: 'normal',
+          normalPrice: pkgNormalPrice,
+          promoDiscount: 0,
+          invoiceExpiresAt: reservationExpiresAt,
+        };
+      } else if (promoConfig.enabled && transferWithinPromo && pkgPromoPrice < pkgNormalPrice) {
+        // Scenario D: Paid within Early Bird window (even if uploaded/verified after cutoff) -> Early Bird remains valid
+        pricingTierAtPayment = 'early_bird';
+        expectedAmountAtPayment = ticket.amount;
+      }
+
+      effectiveExpectedAmount = expectedAmountAtPayment;
+
       const paymentDoc: Payment = {
         id: paymentId,
         registrationId: input.registrationId,
@@ -1110,6 +1381,9 @@ export async function submitPaymentProofTransaction(input: SubmitPaymentProofInp
               packageName: resolvedPackageName,
             }
           : {}),
+        pricingTierAtPayment,
+        expectedAmountAtPayment,
+        paidWithinPromoWindow: transferWithinPromo,
         senderName: input.senderName.trim().slice(0, 140),
         senderBank: input.senderBank.trim().slice(0, 100),
         transferDate: input.transferDate,
@@ -1125,21 +1399,18 @@ export async function submitPaymentProofTransaction(input: SubmitPaymentProofInp
         updatedAt: serverTimestamp(),
       };
 
+      const statusUpdatePayload = {
+        paymentStatus: 'menunggu_verifikasi',
+        registrationStatus: 'active',
+        reservationExpiresAt,
+        rejectionReason: '',
+        ...invoicePriceUpgrade,
+        updatedAt: serverTimestamp(),
+      };
+
       tx.set(payRef, paymentDoc);
-      tx.update(regRef, {
-        paymentStatus: 'menunggu_verifikasi',
-        registrationStatus: 'active',
-        reservationExpiresAt,
-        rejectionReason: '',
-        updatedAt: serverTimestamp(),
-      });
-      tx.update(ticketRef, {
-        paymentStatus: 'menunggu_verifikasi',
-        registrationStatus: 'active',
-        reservationExpiresAt,
-        rejectionReason: '',
-        updatedAt: serverTimestamp(),
-      });
+      tx.update(regRef, statusUpdatePayload);
+      tx.update(ticketRef, statusUpdatePayload);
     });
   } catch (error) {
     if (error instanceof Error && !error.message.toLowerCase().includes('permission')) {
@@ -1205,7 +1476,7 @@ export async function submitPaymentProofTransaction(input: SubmitPaymentProofInp
     console.warn('Notification dispatch failed non-fatally:', err);
   }
 
-  return { paymentId, reservationExpiresAt };
+  return { paymentId, reservationExpiresAt, effectiveExpectedAmount, repricedToNormal };
 }
 
 export async function fetchUnlockedCommunityLink(accessToken: string): Promise<{
@@ -1760,6 +2031,31 @@ export async function saveProgram(
     .filter((id) => /^[a-z0-9_-]{3,100}$/i.test(id))
     .slice(0, 12);
 
+  const rawPromo = program.promoConfig || DEFAULT_INACTIVE_PROMO_CONFIG;
+  const cleanPromoConfig = {
+    enabled: Boolean(rawPromo.enabled),
+    status: (
+      rawPromo.status === 'active' ||
+      rawPromo.status === 'paused' ||
+      rawPromo.status === 'ended'
+        ? rawPromo.status
+        : 'auto'
+    ) as 'auto' | 'active' | 'paused' | 'ended',
+    name: (rawPromo.name || 'EARLY BIRD SPECIAL').trim().slice(0, 80),
+    title: (rawPromo.title || 'Daftar Lebih Awal, Hemat Lebih Banyak!').trim().slice(0, 160),
+    description: (rawPromo.description || '').trim().slice(0, 400),
+    normalPriceNotice: (rawPromo.normalPriceNotice || '').trim().slice(0, 200),
+    termsNotice: (rawPromo.termsNotice || '').trim().slice(0, 500),
+    ctaLabel: (rawPromo.ctaLabel || 'Amankan Harga Early Bird Sekarang').trim().slice(0, 100),
+    startDate: (rawPromo.startDate || '').trim().slice(0, 20),
+    endDate: (rawPromo.endDate || '').trim().slice(0, 20),
+    endTime: (rawPromo.endTime || '23:59:59').trim().slice(0, 12),
+    timezone: (rawPromo.timezone || 'Asia/Jakarta').trim().slice(0, 40),
+    showCountdown: rawPromo.showCountdown !== false,
+    showStrikethrough: rawPromo.showStrikethrough !== false,
+    showSavings: rawPromo.showSavings !== false,
+  };
+
   const cleanPackages = (program.packages || [])
     .filter((pkg) => pkg.name.trim().length >= 2)
     .slice(0, 6)
@@ -1772,10 +2068,35 @@ export async function saveProgram(
         .replace(/^_|_$/g, '')
         .slice(0, 40);
       const code = rawCode.length >= 2 ? rawCode : `paket_${idx + 1}`;
+      const basePrice = Math.max(0, Math.min(500000000, Math.round(Number(pkg.price) || 0)));
+      const normalPrice = Math.max(
+        0,
+        Math.min(
+          500000000,
+          Math.round(
+            typeof pkg.normalPrice === 'number' && !Number.isNaN(pkg.normalPrice)
+              ? pkg.normalPrice
+              : basePrice,
+          ),
+        ),
+      );
+      const promoPrice = Math.max(
+        0,
+        Math.min(
+          500000000,
+          Math.round(
+            typeof pkg.promoPrice === 'number' && !Number.isNaN(pkg.promoPrice)
+              ? pkg.promoPrice
+              : basePrice,
+          ),
+        ),
+      );
       return {
         code,
         name: pkg.name.trim().slice(0, 80),
-        price: Math.max(0, Math.min(500000000, Math.round(Number(pkg.price) || 0))),
+        price: cleanPromoConfig.enabled ? promoPrice : normalPrice,
+        normalPrice,
+        promoPrice,
         includesLodging: Boolean(pkg.includesLodging),
         lodgingShortLabel: (pkg.lodgingShortLabel || '').trim().slice(0, 120),
         lodgingDetailLabel: (pkg.lodgingDetailLabel || pkg.lodgingShortLabel || '').trim().slice(0, 400),
@@ -1839,6 +2160,7 @@ export async function saveProgram(
     isFeatured: Boolean(program.isFeatured),
     mentorIds: cleanMentorIds,
     packages: cleanPackages,
+    promoConfig: cleanPromoConfig,
     daySchedules: cleanDaySchedules,
     facilities: cleanFacilities,
     curriculum: cleanCurriculum,

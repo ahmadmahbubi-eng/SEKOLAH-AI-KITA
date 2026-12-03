@@ -47,7 +47,6 @@ import {
   DEFAULT_WEBSITE_SETTINGS,
   getProgramFormatLabel,
   getProgramPackages,
-  getProgramStartingPrice,
   getProgramStatusLabel,
   PACKAGE_LEARNING_BENEFITS,
 } from '../lib/defaults';
@@ -64,6 +63,12 @@ import {
   fetchWebsiteSettings,
   isSafeHttpUrl,
 } from '../lib/sakitaService';
+import {
+  formatIndoDateShort,
+  getTimezoneShortLabel,
+  resolveProgramPackagePricings,
+} from '../lib/pricing';
+import { useServerClock } from '../lib/serverClock';
 import type {
   DemoAppItem,
   Program,
@@ -354,10 +359,21 @@ export function LandingPage({
     };
   }, [facilitiesModalOpen, previewPhoto]);
 
+  const serverNowMs = useServerClock();
   const activeProgram = programs.find((p) => p.id === selectedProgramId) || programs[0] || DEFAULT_PROGRAM;
   const isFlagshipProgram = activeProgram.id === DEFAULT_PROGRAM.id;
   const programPackages = useMemo(() => getProgramPackages(activeProgram), [activeProgram]);
-  const startingPrice = useMemo(() => getProgramStartingPrice(activeProgram), [activeProgram]);
+  const pricingSummary = useMemo(
+    () => resolveProgramPackagePricings(programPackages, activeProgram, serverNowMs),
+    [programPackages, activeProgram, serverNowMs],
+  );
+  const startingPrice = pricingSummary.lowestEffectivePrice;
+  const startingNormalPrice = pricingSummary.lowestNormalPrice;
+  const hasActiveEarlyBird = pricingSummary.hasAnyActivePromo;
+  const activePromo = pricingSummary.promo;
+  const promoConfig = activePromo.config;
+  const promoTimezoneLabel = getTimezoneShortLabel(promoConfig.timezone);
+  const promoDeadlineLabel = promoConfig.endDate ? formatIndoDateShort(promoConfig.endDate) : '';
   const remainingSeats = computeRemainingSeats(
     activeProgram.quota,
     activeProgram.confirmedCount,
@@ -694,9 +710,16 @@ export function LandingPage({
                 transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
                 className="lg:col-span-7"
               >
-                <p className="font-mono text-xs font-semibold uppercase tracking-[0.16em] text-[#22D3EE]">
-                  SEKOLAH AI KITA (SAKITA) · {heroEyebrow}
-                </p>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <p className="font-mono text-xs font-semibold uppercase tracking-[0.16em] text-[#22D3EE]">
+                    SEKOLAH AI KITA (SAKITA) · {heroEyebrow}
+                  </p>
+                  {hasActiveEarlyBird && (
+                    <span className="inline-flex items-center gap-1.5 rounded-md border border-[#D4AF37]/50 bg-[#D4AF37]/12 px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-[#EBD077]">
+                      {promoConfig.name || 'EARLY BIRD SPECIAL'}
+                    </span>
+                  )}
+                </div>
 
                 <h1
                   className="mt-3 font-display font-bold tracking-tight text-[#F8FAFC] [text-wrap:balance]"
@@ -718,11 +741,21 @@ export function LandingPage({
                   “{heroSubheadline}”
                 </p>
 
+                {hasActiveEarlyBird && promoConfig.description && (
+                  <p className="mt-3 max-w-2xl text-xs leading-relaxed text-[#EBD077] sm:text-sm">
+                    {promoConfig.description}
+                  </p>
+                )}
+
                 {/* Primary & Secondary CTAs */}
                 <div className="mt-5 flex flex-wrap items-center gap-3">
                   <a
                     href="#fasilitas"
-                    className="inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-[#22D3EE] px-6 text-sm font-bold text-[#080F1D] transition-all hover:bg-[#22D3EE]/90 whitespace-nowrap shrink-0"
+                    className={`inline-flex h-12 items-center justify-center gap-2 rounded-xl px-6 text-sm font-bold text-[#080F1D] transition-all whitespace-nowrap shrink-0 ${
+                      hasActiveEarlyBird && !isProgramClosed && !isProgramUpcoming && !isProgramFull
+                        ? 'bg-gradient-to-r from-[#D4AF37] to-[#E5C55C] hover:brightness-105'
+                        : 'bg-[#22D3EE] hover:bg-[#22D3EE]/90'
+                    }`}
                   >
                     <span>
                       {isProgramUpcoming
@@ -731,7 +764,9 @@ export function LandingPage({
                           ? 'Pendaftaran Ditutup'
                           : isProgramFull
                             ? 'Lihat Paket & Daftar Tunggu'
-                            : 'Daftar Sekarang'}
+                            : hasActiveEarlyBird
+                              ? promoConfig.ctaLabel || 'Amankan Harga Early Bird Sekarang'
+                              : 'Daftar Sekarang'}
                     </span>
                     {!isProgramClosed && <ArrowRight className="h-4 w-4" />}
                   </a>
@@ -782,14 +817,26 @@ export function LandingPage({
                     </div>
                   </div>
                 ) : (
-                  <div className="rounded-2xl border border-slate-700/80 bg-gradient-to-b from-[#0F1C34]/95 to-[#0A1324] p-5 shadow-[0_24px_60px_-28px_rgba(34,211,238,0.2)] sm:p-6">
+                  <div
+                    className={`rounded-2xl border bg-gradient-to-b from-[#0F1C34]/95 to-[#0A1324] p-5 sm:p-6 ${
+                      hasActiveEarlyBird
+                        ? 'border-[#D4AF37]/45 shadow-[0_24px_60px_-28px_rgba(212,175,55,0.22)]'
+                        : 'border-slate-700/80 shadow-[0_24px_60px_-28px_rgba(34,211,238,0.2)]'
+                    }`}
+                  >
                     {/* Prominent Price Summary */}
                     <div className="border-b border-slate-800/90 pb-4">
                       <div className="flex items-center justify-between gap-2">
-                        <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[#22D3EE]">
-                          {programPackages.length > 1
-                            ? 'Investasi Pelatihan Mulai'
-                            : 'Investasi Pelatihan'}
+                        <p
+                          className={`font-mono text-[11px] font-semibold uppercase tracking-[0.14em] ${
+                            hasActiveEarlyBird ? 'text-[#EBD077]' : 'text-[#22D3EE]'
+                          }`}
+                        >
+                          {hasActiveEarlyBird
+                            ? promoConfig.name || 'EARLY BIRD SPECIAL'
+                            : programPackages.length > 1
+                              ? 'Investasi Pelatihan Mulai'
+                              : 'Investasi Pelatihan'}
                         </p>
                         <span
                           className={`text-[11px] font-semibold ${
@@ -809,31 +856,74 @@ export function LandingPage({
                                 : 'Pendaftaran Dibuka'}
                         </span>
                       </div>
-                      <p className="mt-1.5 font-mono text-3xl font-bold tracking-tight text-[#F8FAFC] tabular-nums sm:text-4xl">
+
+                      {hasActiveEarlyBird &&
+                        promoConfig.showStrikethrough &&
+                        startingNormalPrice > startingPrice && (
+                          <div className="mt-2 flex flex-wrap items-center gap-2">
+                            <span className="font-mono text-xs text-slate-400 line-through tabular-nums">
+                              {formatRupiah(startingNormalPrice)}
+                            </span>
+                            {promoConfig.showSavings && (
+                              <span className="rounded border border-[#10B981]/40 bg-[#10B981]/12 px-2 py-0.5 font-mono text-[10px] font-bold text-[#34D399] tabular-nums">
+                                Hemat s.d. {formatRupiah(startingNormalPrice - startingPrice)}
+                              </span>
+                            )}
+                          </div>
+                        )}
+
+                      <p className="mt-1 font-mono text-3xl font-bold tracking-tight text-[#F8FAFC] tabular-nums sm:text-4xl">
                         {startingPrice === 0 ? 'Gratis' : formatRupiah(startingPrice)}
                       </p>
-                      <p className="mt-1 text-xs text-[#94A3B8]">
-                        {isFlagshipProgram ? (
-                          <>
-                            Tersedia <strong className="text-[#E2E8F0]">Paket Hemat</strong> (tanpa
-                            penginapan) &amp;{' '}
-                            <strong className="text-[#EBD077]">Paket Premium</strong> (dengan
-                            penginapan).
-                          </>
-                        ) : programPackages.length > 1 ? (
-                          <>
-                            Tersedia{' '}
-                            <strong className="text-[#E2E8F0]">
-                              {programPackages.length} pilihan paket
-                            </strong>{' '}
-                            sesuai kebutuhan peserta.
-                          </>
-                        ) : (
-                          programPackages[0]?.lodgingDetailLabel ||
-                          programPackages[0]?.lodgingShortLabel ||
-                          'Akses penuh materi praktik & pendampingan bersama mentor SAKITA.'
+
+                      {hasActiveEarlyBird && promoConfig.normalPriceNotice ? (
+                        <p className="mt-1 text-xs font-medium text-[#EBD077]">
+                          {promoConfig.normalPriceNotice}
+                        </p>
+                      ) : (
+                        <p className="mt-1 text-xs text-[#94A3B8]">
+                          {isFlagshipProgram ? (
+                            <>
+                              Tersedia <strong className="text-[#E2E8F0]">Paket Hemat</strong> (tanpa
+                              penginapan) &amp;{' '}
+                              <strong className="text-[#EBD077]">Paket Premium</strong> (dengan
+                              penginapan).
+                            </>
+                          ) : programPackages.length > 1 ? (
+                            <>
+                              Tersedia{' '}
+                              <strong className="text-[#E2E8F0]">
+                                {programPackages.length} pilihan paket
+                              </strong>{' '}
+                              sesuai kebutuhan peserta.
+                            </>
+                          ) : (
+                            programPackages[0]?.lodgingDetailLabel ||
+                            programPackages[0]?.lodgingShortLabel ||
+                            'Akses penuh materi praktik & pendampingan bersama mentor SAKITA.'
+                          )}
+                        </p>
+                      )}
+
+                      {hasActiveEarlyBird &&
+                        promoConfig.showCountdown &&
+                        activePromo.cutoffIso && (
+                          <div className="mt-3.5">
+                            <CountdownTimer
+                              targetIso={activePromo.cutoffIso}
+                              nowMs={serverNowMs}
+                              variant="promo"
+                              compact
+                              hideWhenExpired
+                              title={
+                                promoDeadlineLabel
+                                  ? `Batas Early Bird · ${promoDeadlineLabel}`
+                                  : 'Batas Waktu Early Bird'
+                              }
+                              timezoneLabel={promoTimezoneLabel}
+                            />
+                          </div>
                         )}
-                      </p>
                     </div>
 
                     {/* Confirmed Training Schedule & Quota */}
@@ -1243,7 +1333,12 @@ export function LandingPage({
                       computeRemainingSeats(prog.quota, prog.confirmedCount, prog.reservedCount) <= 0;
                     const progUpcoming = prog.status === 'upcoming';
                     const progClosed = prog.status !== 'open';
-                    const progStartPrice = getProgramStartingPrice(prog);
+                    const progPricing = resolveProgramPackagePricings(
+                      getProgramPackages(prog),
+                      prog,
+                      serverNowMs,
+                    );
+                    const progStartPrice = progPricing.lowestEffectivePrice;
                     const mentorNames = (prog.mentorIds || [])
                       .map((id) => trainers.find((t) => t.id === id)?.fullName)
                       .filter(Boolean) as string[];
@@ -1299,11 +1394,18 @@ export function LandingPage({
                               Mentor: {mentorNames.join(', ')}
                             </p>
                           )}
-                          <p className="mt-3 font-mono text-sm font-bold text-[#EBD077] tabular-nums">
-                            {progStartPrice === 0
-                              ? 'Gratis'
-                              : `Mulai ${formatRupiah(progStartPrice)}`}
-                          </p>
+                          <div className="mt-3 flex flex-wrap items-center gap-2">
+                            <p className="font-mono text-sm font-bold text-[#EBD077] tabular-nums">
+                              {progStartPrice === 0
+                                ? 'Gratis'
+                                : `Mulai ${formatRupiah(progStartPrice)}`}
+                            </p>
+                            {progPricing.hasAnyActivePromo && (
+                              <span className="rounded border border-[#D4AF37]/40 bg-[#D4AF37]/12 px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase tracking-wider text-[#EBD077]">
+                                Early Bird
+                              </span>
+                            )}
+                          </div>
                         </div>
                         <div className="mt-4 flex items-center gap-2 border-t border-slate-800/80 pt-3">
                           <button
@@ -1640,6 +1742,7 @@ export function LandingPage({
                 <div className="mt-3.5">
                   <CountdownTimer
                     targetIso={activeProgram.startDateIso || '2026-12-28T08:00:00+07:00'}
+                    nowMs={serverNowMs}
                   />
                 </div>
 
@@ -1767,45 +1870,95 @@ export function LandingPage({
         >
           <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
             <div className="mx-auto max-w-3xl text-center">
-              <p className="font-mono text-xs font-semibold uppercase tracking-[0.14em] text-[#22D3EE]">
-                Investasi Pendidikan &amp; Pilihan Paket
-              </p>
-              <h2 className="mt-2 font-display text-2xl font-bold tracking-tight text-[#F8FAFC] sm:text-3xl lg:text-4xl [text-wrap:balance]">
-                Investasi Terjangkau, Peluang Tak Terbatas.
-              </h2>
-              <p className="mt-2 text-sm leading-relaxed text-[#E2E8F0] sm:text-base [text-wrap:balance]">
-                {isFlagshipProgram ? (
-                  <>
-                    Mulai dari Rp1.950.000, kamu sudah bisa belajar membangun 10 aplikasi nyata dan
-                    membuka peluang penghasilan baru di era AI.{' '}
-                    <span className="font-semibold text-[#22D3EE]">
-                      Dua Pilihan Paket, Satu Kualitas Pembelajaran.
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    {startingPrice === 0
-                      ? 'Program pelatihan terbuka untuk mempercepat penguasaan AI praktis bersama mentor SAKITA.'
-                      : `Mulai dari ${formatRupiah(startingPrice)}, ikuti ${activeProgram.name} bersama praktisi AI SAKITA.`}
-                  </>
-                )}
-              </p>
+              {hasActiveEarlyBird ? (
+                <>
+                  <div className="inline-flex items-center gap-2 rounded-md border border-[#D4AF37]/50 bg-[#D4AF37]/12 px-3 py-1 font-mono text-[11px] font-bold uppercase tracking-[0.16em] text-[#EBD077]">
+                    {promoConfig.name || 'EARLY BIRD SPECIAL'}
+                  </div>
+                  <h2 className="mt-3 font-display text-2xl font-bold tracking-tight text-[#F8FAFC] sm:text-3xl lg:text-4xl [text-wrap:balance]">
+                    {promoConfig.title || 'Daftar Lebih Awal, Hemat Lebih Banyak!'}
+                  </h2>
+                  <p className="mt-2.5 text-sm leading-relaxed text-[#E2E8F0] sm:text-base [text-wrap:balance]">
+                    {promoConfig.description ||
+                      `Nikmati harga spesial pelatihan SAKITA mulai ${formatRupiah(startingPrice)}${
+                        promoDeadlineLabel ? ` hanya hingga ${promoDeadlineLabel}` : ''
+                      }.`}
+                  </p>
+                  {promoConfig.normalPriceNotice && (
+                    <p className="mt-1.5 text-xs font-semibold text-[#EBD077] sm:text-sm">
+                      {promoConfig.normalPriceNotice}
+                    </p>
+                  )}
+                </>
+              ) : (
+                <>
+                  <p className="font-mono text-xs font-semibold uppercase tracking-[0.14em] text-[#22D3EE]">
+                    Investasi Pendidikan &amp; Pilihan Paket
+                  </p>
+                  <h2 className="mt-2 font-display text-2xl font-bold tracking-tight text-[#F8FAFC] sm:text-3xl lg:text-4xl [text-wrap:balance]">
+                    Investasi Terjangkau, Peluang Tak Terbatas.
+                  </h2>
+                  <p className="mt-2 text-sm leading-relaxed text-[#E2E8F0] sm:text-base [text-wrap:balance]">
+                    {isFlagshipProgram ? (
+                      <>
+                        Dengan investasi {formatRupiah(startingPrice)}, Anda dibimbing membangun 10
+                        aplikasi nyata dan membuka peluang penghasilan baru di era AI.{' '}
+                        <span className="font-semibold text-[#22D3EE]">
+                          Dua Pilihan Paket, Satu Kualitas Pembelajaran.
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        {startingPrice === 0
+                          ? 'Program pelatihan terbuka untuk mempercepat penguasaan AI praktis bersama mentor SAKITA.'
+                          : `Mulai dari ${formatRupiah(startingPrice)}, ikuti ${activeProgram.name} bersama praktisi AI SAKITA.`}
+                      </>
+                    )}
+                  </p>
+                </>
+              )}
             </div>
+
+            {/* Server-Synced Early Bird Countdown Bar (Auto-hidden when expired) */}
+            {hasActiveEarlyBird && promoConfig.showCountdown && activePromo.cutoffIso && (
+              <div className="mx-auto mt-5 max-w-xl">
+                <CountdownTimer
+                  targetIso={activePromo.cutoffIso}
+                  nowMs={serverNowMs}
+                  variant="promo"
+                  hideWhenExpired
+                  title={
+                    promoDeadlineLabel
+                      ? `Promo Early Bird Berakhir · ${promoDeadlineLabel} Pukul 23.59`
+                      : 'Hitung Mundur Promo Early Bird'
+                  }
+                  timezoneLabel={promoTimezoneLabel}
+                />
+              </div>
+            )}
 
             {/* Dynamic Side-by-Side Pricing Cards */}
             <div
               className={`mt-5 grid grid-cols-1 gap-4 sm:mt-6 lg:items-start lg:gap-5 ${
-                programPackages.length === 1
+                pricingSummary.packages.length === 1
                   ? 'mx-auto max-w-xl'
-                  : programPackages.length === 2
+                  : pricingSummary.packages.length === 2
                     ? 'lg:grid-cols-2'
                     : 'lg:grid-cols-3'
               }`}
             >
-              {programPackages.map((pkg) => {
+              {pricingSummary.packages.map((item) => {
+                const pkg = item.packageOption;
                 const isGold = pkg.accent === 'gold';
                 const isExpanded = Boolean(expandedPackages[pkg.code]);
                 const facilitiesList = pkg.confirmedFacilities || [];
+                const showCardStrikethrough =
+                  item.isPromoActive &&
+                  promoConfig.showStrikethrough &&
+                  item.normalPrice > item.effectivePrice;
+                const showCardSavings =
+                  item.isPromoActive && promoConfig.showSavings && item.savings > 0;
+
                 return (
                   <article
                     key={pkg.code}
@@ -1815,41 +1968,62 @@ export function LandingPage({
                         : 'border-[#22D3EE]/40 bg-gradient-to-b from-[#0F172A] to-[#080F1D] shadow-[0_20px_50px_-28px_rgba(34,211,238,0.2)]'
                     }`}
                   >
-                    {/* Header: Package Name + Subtitle + Highlight */}
+                    {/* Header: Package Name + Subtitle + Dynamic Savings / Highlight */}
                     <div className="flex flex-wrap items-start justify-between gap-2.5">
                       <div>
-                        <p
-                          className={`font-mono text-xs font-bold uppercase tracking-[0.14em] ${
-                            isGold ? 'text-[#D4AF37]' : 'text-[#22D3EE]'
-                          }`}
-                        >
-                          {pkg.name}
-                        </p>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p
+                            className={`font-mono text-xs font-bold uppercase tracking-[0.14em] ${
+                              isGold ? 'text-[#D4AF37]' : 'text-[#22D3EE]'
+                            }`}
+                          >
+                            {pkg.name}
+                          </p>
+                          {item.isPromoActive && (
+                            <span className="rounded border border-[#D4AF37]/40 bg-[#D4AF37]/10 px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-[#EBD077]">
+                              Early Bird
+                            </span>
+                          )}
+                        </div>
                         {pkg.lodgingShortLabel && (
                           <p className="mt-1 text-sm font-semibold text-[#F8FAFC]">
                             {pkg.lodgingShortLabel}
                           </p>
                         )}
                       </div>
-                      {pkg.highlightLabel && (
+                      {showCardSavings ? (
+                        <span className="inline-flex items-center rounded-md border border-[#10B981]/45 bg-[#10B981]/12 px-2.5 py-1 font-mono text-xs font-bold text-[#34D399] tabular-nums">
+                          Hemat {formatRupiah(item.savings)}
+                        </span>
+                      ) : pkg.highlightLabel ? (
                         <span
                           className={`inline-flex items-center rounded-md border px-2.5 py-1 text-xs font-semibold ${
                             isGold
                               ? 'border-[#D4AF37]/45 bg-[#D4AF37]/12 text-[#EBD077]'
-                              : 'border-[#10B981]/45 bg-[#10B981]/12 text-[#34D399]'
+                              : 'border-[#22D3EE]/35 bg-[#22D3EE]/10 text-[#67E8F9]'
                           }`}
                         >
                           {pkg.highlightLabel}
                         </span>
-                      )}
+                      ) : null}
                     </div>
 
-                    {/* Price */}
-                    <div className="mt-4 flex items-baseline gap-2 border-b border-slate-800/90 pb-4">
-                      <span className="font-mono text-3xl font-bold tracking-tight text-[#F8FAFC] tabular-nums sm:text-4xl">
-                        {pkg.price === 0 ? 'Gratis' : formatRupiah(pkg.price)}
-                      </span>
-                      <span className="text-xs text-[#94A3B8]">/ peserta</span>
+                    {/* Dynamic Price (Normal Strikethrough + Active Price) */}
+                    <div className="mt-4 border-b border-slate-800/90 pb-4">
+                      {showCardStrikethrough && (
+                        <div className="flex items-center gap-2 text-xs text-slate-400">
+                          <span>Harga normal</span>
+                          <span className="font-mono font-semibold text-slate-400 line-through tabular-nums">
+                            {formatRupiah(item.normalPrice)}
+                          </span>
+                        </div>
+                      )}
+                      <div className="mt-0.5 flex items-baseline gap-2">
+                        <span className="font-mono text-3xl font-bold tracking-tight text-[#F8FAFC] tabular-nums sm:text-4xl">
+                          {item.effectivePrice === 0 ? 'Gratis' : formatRupiah(item.effectivePrice)}
+                        </span>
+                        <span className="text-xs text-[#94A3B8]">/ peserta</span>
+                      </div>
                     </div>
 
                     {/* Concise Clarification */}
@@ -1898,7 +2072,9 @@ export function LandingPage({
                               ? 'Pendaftaran Ditutup'
                               : isProgramFull
                                 ? `${pkg.ctaLabel} (Daftar Tunggu)`
-                                : pkg.ctaLabel}
+                                : item.isPromoActive
+                                  ? `Amankan ${pkg.name} Early Bird`
+                                  : pkg.ctaLabel}
                         </span>
                         {!isProgramClosed && <ArrowRight className="h-4 w-4" />}
                       </button>
@@ -1939,9 +2115,9 @@ export function LandingPage({
                                       Materi &amp; Kualitas Pembelajaran (Sama di Kedua Paket)
                                     </h3>
                                     <ul className="mt-2.5 space-y-2">
-                                      {PACKAGE_LEARNING_BENEFITS.map((item) => (
+                                      {PACKAGE_LEARNING_BENEFITS.map((benefit) => (
                                         <li
-                                          key={item}
+                                          key={benefit}
                                           className="flex items-start gap-2 text-xs text-[#F8FAFC] sm:text-[13px]"
                                         >
                                           <Check
@@ -1949,7 +2125,7 @@ export function LandingPage({
                                               isGold ? 'text-[#EBD077]' : 'text-[#22D3EE]'
                                             }`}
                                           />
-                                          <span>{item}</span>
+                                          <span>{benefit}</span>
                                         </li>
                                       ))}
                                     </ul>
@@ -1988,6 +2164,14 @@ export function LandingPage({
                 );
               })}
             </div>
+
+            {/* Clear Early Bird Terms Notice (Auto-hidden when promo ends) */}
+            {hasActiveEarlyBird && promoConfig.termsNotice && (
+              <div className="mt-4 rounded-xl border border-[#D4AF37]/30 bg-[#131C31]/80 px-4 py-3 text-center text-xs leading-relaxed text-[#F5E6B3] sm:text-[13px]">
+                <strong className="font-semibold text-[#EBD077]">Ketentuan Early Bird: </strong>
+                {promoConfig.termsNotice}
+              </div>
+            )}
 
             {/* Compact Trust, Quota & Official Registration Strip */}
             <div className="mt-5 rounded-2xl border border-slate-800 bg-[#0F172A]/80 p-4 sm:p-5">
@@ -2169,14 +2353,20 @@ export function LandingPage({
                   type="button"
                   disabled={isProgramClosed}
                   onClick={() => goToRegister()}
-                  className="inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-[#22D3EE] px-7 text-sm font-bold text-[#080F1D] transition-colors hover:bg-[#22D3EE]/90 disabled:opacity-50 whitespace-nowrap shrink-0"
+                  className={`inline-flex h-12 items-center justify-center gap-2 rounded-xl px-7 text-sm font-bold text-[#080F1D] transition-all disabled:opacity-50 whitespace-nowrap shrink-0 ${
+                    hasActiveEarlyBird && !isProgramClosed && !isProgramFull
+                      ? 'bg-gradient-to-r from-[#D4AF37] to-[#E5C55C] hover:brightness-105'
+                      : 'bg-[#22D3EE] hover:bg-[#22D3EE]/90'
+                  }`}
                 >
                   <span>
                     {isProgramClosed
                       ? 'Pendaftaran Ditutup'
                       : isProgramFull
                         ? 'Daftar Tunggu'
-                        : 'Daftar Sekarang'}
+                        : hasActiveEarlyBird
+                          ? promoConfig.ctaLabel || 'Amankan Harga Early Bird Sekarang'
+                          : 'Daftar Sekarang'}
                   </span>
                   {!isProgramClosed && <ArrowRight className="h-4 w-4" />}
                 </button>
@@ -2282,11 +2472,20 @@ export function LandingPage({
           <div className="mx-auto flex max-w-lg items-center justify-between gap-2.5">
             <div className="min-w-0">
               <p className="text-[10px] font-medium uppercase tracking-wider text-[#94A3B8]">
-                Investasi Mulai
+                {hasActiveEarlyBird ? 'Early Bird Mulai' : 'Investasi Mulai'}
               </p>
-              <p className="font-mono text-sm font-bold text-[#F8FAFC] tabular-nums">
-                {startingPrice === 0 ? 'Gratis' : formatRupiah(startingPrice)}
-              </p>
+              <div className="flex items-baseline gap-1.5">
+                <p className="font-mono text-sm font-bold text-[#F8FAFC] tabular-nums">
+                  {startingPrice === 0 ? 'Gratis' : formatRupiah(startingPrice)}
+                </p>
+                {hasActiveEarlyBird &&
+                  promoConfig.showStrikethrough &&
+                  startingNormalPrice > startingPrice && (
+                    <span className="font-mono text-[10px] text-slate-400 line-through tabular-nums">
+                      {formatRupiah(startingNormalPrice)}
+                    </span>
+                  )}
+              </div>
             </div>
 
             <div className="flex shrink-0 items-center gap-2">
@@ -2304,14 +2503,20 @@ export function LandingPage({
                 type="button"
                 disabled={isProgramClosed}
                 onClick={() => goToRegister()}
-                className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl bg-[#22D3EE] px-4 text-xs font-bold text-[#080F1D] transition-colors hover:bg-[#22D3EE]/90 disabled:opacity-50 whitespace-nowrap"
+                className={`inline-flex h-10 items-center justify-center gap-1.5 rounded-xl px-4 text-xs font-bold text-[#080F1D] transition-colors disabled:opacity-50 whitespace-nowrap ${
+                  hasActiveEarlyBird && !isProgramClosed && !isProgramFull
+                    ? 'bg-gradient-to-r from-[#D4AF37] to-[#E5C55C]'
+                    : 'bg-[#22D3EE] hover:bg-[#22D3EE]/90'
+                }`}
               >
                 <span>
                   {isProgramClosed
                     ? 'Ditutup'
                     : isProgramFull
                       ? 'Daftar Tunggu'
-                      : 'Daftar Sekarang'}
+                      : hasActiveEarlyBird
+                        ? 'Amankan Early Bird'
+                        : 'Daftar Sekarang'}
                 </span>
                 {!isProgramClosed && <ArrowRight className="h-3.5 w-3.5" />}
               </button>
