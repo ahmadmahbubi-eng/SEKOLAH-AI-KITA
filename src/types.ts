@@ -291,6 +291,9 @@ export interface Registration {
   email: string;
   institution: string;
   position: string;
+  profession?: string;
+  trainingGoal?: string;
+  infoSource?: string;
   city: string;
   province: string;
   aiExperience: string;
@@ -306,6 +309,8 @@ export interface Registration {
   normalPrice?: number;
   promoDiscount?: number;
   invoiceExpiresAt?: string;
+  adminConfirmationStatus?: 'none' | 'needs_confirmation' | 'confirmed';
+  adminConfirmationNote?: string;
   rejectionReason: string;
   reservationExpiresAt: string;
   createdAt?: Timestamp | unknown;
@@ -322,6 +327,7 @@ export interface RegistrationTicket {
   programLocation: string;
   fullName: string;
   institution: string;
+  profession?: string;
   amount: number;
   packageCode?: TrainingPackageCode;
   packageName?: string;

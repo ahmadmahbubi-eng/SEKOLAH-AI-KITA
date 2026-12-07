@@ -139,6 +139,10 @@ service cloud.firestore {
         && data.amount == data.packagePrice
         && (
           (
+            data.packageCode == 'sakita_intensive'
+            && data.packageName == 'SAKITA INTENSIVE AI BOOTCAMP'
+            && data.includesLodging == false
+          ) || (
             data.packageCode == 'paket_hemat'
             && data.packageName == 'Paket Hemat'
             && data.includesLodging == false
@@ -194,10 +198,12 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'id', 'registrationNumber', 'accessToken', 'programId', 'programName',
           'fullName', 'gender', 'whatsapp', 'email', 'institution', 'position',
+          'profession', 'trainingGoal', 'infoSource',
           'city', 'province', 'aiExperience', 'expectations',
           'registrationStatus', 'paymentStatus', 'amount',
           'packageCode', 'packageName', 'packagePrice', 'includesLodging',
           'pricingTier', 'normalPrice', 'promoDiscount', 'invoiceExpiresAt',
+          'adminConfirmationStatus', 'adminConfirmationNote',
           'rejectionReason', 'reservationExpiresAt', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.id) && data.id.size() >= 16
@@ -209,10 +215,13 @@ service cloud.firestore {
         && data.gender in ['Laki-laki', 'Perempuan']
         && isValidString(data.whatsapp, 10, 20) && data.whatsapp.matches('^62[0-9]{8,15}$')
         && isValidString(data.email, 5, 160)
-        && isValidString(data.institution, 2, 180)
+        && isValidString(data.institution, 0, 180)
         && isValidString(data.position, 2, 120)
+        && (!('profession' in data) || isValidString(data.profession, 0, 120))
+        && (!('trainingGoal' in data) || isValidString(data.trainingGoal, 0, 1000))
+        && (!('infoSource' in data) || isValidString(data.infoSource, 0, 120))
         && isValidString(data.city, 2, 100)
-        && isValidString(data.province, 2, 100)
+        && isValidString(data.province, 0, 100)
         && isValidString(data.aiExperience, 0, 1000)
         && isValidString(data.expectations, 0, 1000)
         && data.registrationStatus in ['pending_payment', 'active', 'waitlist', 'cancelled', 'expired']
@@ -220,6 +229,8 @@ service cloud.firestore {
         && data.amount is number && data.amount >= 0 && data.amount <= 500000000
         && hasValidOptionalPackageFields(data)
         && hasValidOptionalPricingFields(data)
+        && (!('adminConfirmationStatus' in data) || data.adminConfirmationStatus in ['none', 'needs_confirmation', 'confirmed'])
+        && (!('adminConfirmationNote' in data) || isValidString(data.adminConfirmationNote, 0, 500))
         && isValidString(data.rejectionReason, 0, 500)
         && isValidString(data.reservationExpiresAt, 0, 40)
         && data.createdAt is timestamp
@@ -250,7 +261,7 @@ service cloud.firestore {
         && isValidString(data.programDates, 3, 100)
         && isValidString(data.programLocation, 3, 200)
         && isValidString(data.fullName, 2, 140)
-        && isValidString(data.institution, 2, 180)
+        && isValidString(data.institution, 0, 180)
         && data.amount is number && data.amount >= 0 && data.amount <= 500000000
         && hasValidOptionalPackageFields(data)
         && hasValidOptionalPricingFields(data)

@@ -111,6 +111,15 @@ function AppRouter() {
     );
   }
 
+  if (pathname === '/pelatihan') {
+    return (
+      <LandingPage
+        navigate={navigate}
+        initialSection="pelatihan"
+      />
+    );
+  }
+
   if (
     pathname.startsWith('/event/') ||
     pathname.startsWith('/pelatihan/') ||
@@ -121,8 +130,23 @@ function AppRouter() {
       : pathname.startsWith('/pelatihan/')
         ? '/pelatihan/'
         : '/program/';
-    const slug = decodeURIComponent(pathname.slice(prefix.length)).replace(/\/+$/, '');
-    return <LandingPage navigate={navigate} initialProgramSlug={slug} isDedicatedEventRoute />;
+    const rest = decodeURIComponent(pathname.slice(prefix.length)).replace(/\/+$/, '');
+    if (rest.endsWith('/daftar') && rest.length > '/daftar'.length) {
+      const slug = rest.slice(0, -'/daftar'.length).replace(/\/+$/, '');
+      const paketParam = url.searchParams.get('paket') || undefined;
+      const tokenParam = url.searchParams.get('token') || undefined;
+      return (
+        <Suspense fallback={<PageLoader />}>
+          <RegisterPage
+            navigate={navigate}
+            initialProgramId={slug}
+            initialPackageCode={paketParam}
+            resumeToken={tokenParam}
+          />
+        </Suspense>
+      );
+    }
+    return <LandingPage navigate={navigate} initialProgramSlug={rest} isDedicatedEventRoute />;
   }
 
   const programQuery = url.searchParams.get('program') || undefined;

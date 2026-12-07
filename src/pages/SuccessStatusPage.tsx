@@ -256,10 +256,10 @@ export function SuccessStatusPage({ token, mode, navigate }: SuccessStatusPagePr
 
             <p className="mx-auto mt-3 max-w-xl text-sm leading-relaxed text-[#94A3B8] print:text-slate-600">
               {isWaitlist
-                ? 'Data Anda telah tercatat dalam daftar tunggu resmi tanpa perlu melakukan transfer saat ini. Tim admin akan menghubungi Anda melalui WhatsApp apabila kursi tersedia atau angkatan baru dibuka.'
+                ? 'Data kamu telah tercatat dalam daftar tunggu resmi tanpa perlu melakukan transfer saat ini. Tim admin akan menghubungi kamu melalui WhatsApp apabila kursi tersedia atau angkatan baru dibuka.'
                 : isLunas
-                  ? 'Pembayaran Anda telah diverifikasi oleh administrator SAKITA dan berstatus LUNAS. Simpan halaman atau cetak bukti ini sebagai e-tiket kehadiran pelatihan Anda.'
-                  : 'Selamat! Anda telah mengambil langkah pertama menuju transformasi digital lembaga pendidikan. Pendaftaran dan bukti pembayaran Anda telah berhasil kami terima. Tim kami akan melakukan verifikasi pembayaran.'}
+                  ? 'Pembayaran kamu telah diverifikasi oleh administrator SAKITA dan berstatus LUNAS. Simpan halaman atau cetak bukti ini sebagai e-tiket kehadiran pelatihan.'
+                  : 'Selamat! Kamu telah mengambil langkah pertama untuk menguasai keterampilan AI praktis bersama SEKOLAH AI KITA. Pendaftaran dan bukti pembayaran telah kami terima dan sedang menunggu verifikasi admin.'}
             </p>
           </div>
 
@@ -287,8 +287,14 @@ export function SuccessStatusPage({ token, mode, navigate }: SuccessStatusPagePr
                 <dd className="mt-0.5 font-semibold">{ticket.fullName}</dd>
               </div>
               <div>
-                <dt className="text-xs text-[#94A3B8] print:text-slate-500">Lembaga</dt>
-                <dd className="mt-0.5 font-medium">{ticket.institution}</dd>
+                <dt className="text-xs text-[#94A3B8] print:text-slate-500">
+                  {ticket.profession ? 'Profesi / Instansi' : 'Usaha / Instansi'}
+                </dt>
+                <dd className="mt-0.5 font-medium">
+                  {[ticket.profession, ticket.institution && ticket.institution !== '-' ? ticket.institution : '']
+                    .filter(Boolean)
+                    .join(' · ') || '-'}
+                </dd>
               </div>
               <div className="sm:col-span-2">
                 <dt className="text-xs text-[#94A3B8] print:text-slate-500">Nama Program</dt>

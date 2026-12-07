@@ -135,20 +135,37 @@ const DEFAULT_ADMIN_WHATSAPP = '6285121634560';
 
 const DEFAULT_FLAGSHIP_PACKAGES: TrainingPackageOption[] = [
   {
+    code: 'sakita_intensive',
+    name: 'SAKITA INTENSIVE AI BOOTCAMP',
+    price: 1950000,
+    normalPrice: 2500000,
+    promoPrice: 1950000,
+    includesLodging: false,
+    lodgingShortLabel: 'Biaya tidak termasuk penginapan',
+    lodgingDetailLabel: 'Biaya pelatihan tidak termasuk penginapan (akomodasi diatur secara mandiri oleh peserta)',
+    highlightLabel: 'Hemat Rp550.000 (22%)',
+    ctaLabel: 'Daftar & Amankan Harga Promo',
+    accent: 'gold',
+    confirmedFacilities: [],
+  },
+];
+
+const LEGACY_FLAGSHIP_PACKAGES: Record<string, TrainingPackageOption> = {
+  paket_hemat: {
     code: 'paket_hemat',
     name: 'Paket Hemat',
     price: 1950000,
-    normalPrice: 3500000,
+    normalPrice: 2500000,
     promoPrice: 1950000,
     includesLodging: false,
     lodgingShortLabel: 'Tanpa fasilitas penginapan',
     lodgingDetailLabel: 'Tanpa fasilitas penginapan hotel (akomodasi diatur secara mandiri oleh peserta)',
-    highlightLabel: 'Hemat Rp1.550.000',
+    highlightLabel: 'Tanpa Penginapan',
     ctaLabel: 'Pilih Paket Hemat',
     accent: 'cyan',
     confirmedFacilities: [],
   },
-  {
+  paket_premium: {
     code: 'paket_premium',
     name: 'Paket Premium',
     price: 2700000,
@@ -157,12 +174,21 @@ const DEFAULT_FLAGSHIP_PACKAGES: TrainingPackageOption[] = [
     includesLodging: true,
     lodgingShortLabel: 'Dengan fasilitas penginapan',
     lodgingDetailLabel: 'Termasuk fasilitas penginapan di Hotel Grand Makmur, Jambi selama pelatihan',
-    highlightLabel: 'Hemat Rp800.000',
+    highlightLabel: 'Termasuk Penginapan Hotel',
     ctaLabel: 'Pilih Paket Premium',
     accent: 'gold',
     confirmedFacilities: [],
   },
-];
+};
+
+function isLegacyFlagshipPackageArray(pkgs?: TrainingPackageOption[]): boolean {
+  if (!Array.isArray(pkgs) || pkgs.length === 0) return false;
+  const codes = pkgs.map((p) => p.code);
+  return (
+    !codes.includes('sakita_intensive') &&
+    codes.every((code) => code === 'paket_hemat' || code === 'paket_premium')
+  );
+}
 
 type FirestoreRestValue = {
   stringValue?: string;
@@ -219,17 +245,20 @@ async function fetchProgramFromFirestoreRest(programId: string): Promise<Program
 function getServerPackagesForProgram(program: Program | null, programId: string): TrainingPackageOption[] {
   const isFlagship = !programId || programId === FLAGSHIP_PROGRAM_ID;
   if (program && Array.isArray(program.packages) && program.packages.length > 0) {
-    return program.packages.map((pkg) => {
-      // Ensure flagship packages seamlessly inherit Rp3.500.000 normalPrice if not yet saved by admin
-      if (isFlagship && typeof pkg.normalPrice !== 'number' && (pkg.code === 'paket_hemat' || pkg.code === 'paket_premium')) {
-        return {
-          ...pkg,
-          normalPrice: 3500000,
-          promoPrice: typeof pkg.promoPrice === 'number' ? pkg.promoPrice : pkg.price,
-        };
-      }
-      return pkg;
-    });
+    if (isFlagship && isLegacyFlagshipPackageArray(program.packages)) {
+      return DEFAULT_FLAGSHIP_PACKAGES;
+    }
+    return program.packages.map((pkg) => ({
+      ...pkg,
+      normalPrice:
+        typeof pkg.normalPrice === 'number' && pkg.normalPrice >= 0
+          ? pkg.normalPrice
+          : Math.max(0, Number(pkg.price) || 0),
+      promoPrice:
+        typeof pkg.promoPrice === 'number' && pkg.promoPrice >= 0
+          ? pkg.promoPrice
+          : Math.max(0, Number(pkg.price) || 0),
+    }));
   }
   if (isFlagship) {
     return DEFAULT_FLAGSHIP_PACKAGES;
@@ -274,7 +303,7 @@ interface AuthoritativePriceQuote {
 async function resolveAuthoritativePackagePricing(
   programIdInput: unknown,
   packageCodeInput: unknown,
-  nowMsOverride?: number,
+  options?: { nowMsOverride?: number; allowLegacyFallback?: boolean },
 ): Promise<AuthoritativePriceQuote | null> {
   const cleanProgramId =
     typeof programIdInput === 'string' && programIdInput.trim().length > 0
@@ -302,12 +331,16 @@ async function resolveAuthoritativePackagePricing(
   }
 
   const packages = getServerPackagesForProgram(effectiveProgram, cleanProgramId);
-  const matched = packages.find((pkg) => pkg.code === cleanCode);
+  const matched =
+    packages.find((pkg) => pkg.code === cleanCode) ||
+    (options?.allowLegacyFallback && cleanProgramId === FLAGSHIP_PROGRAM_ID
+      ? LEGACY_FLAGSHIP_PACKAGES[cleanCode] || null
+      : null);
   if (!matched) {
     return null;
   }
 
-  const nowMs = typeof nowMsOverride === 'number' ? nowMsOverride : Date.now();
+  const nowMs = typeof options?.nowMsOverride === 'number' ? options.nowMsOverride : Date.now();
   const promoState = evaluateProgramPromo(effectiveProgram, nowMs);
   const resolved = resolvePackagePricing(matched, promoState);
   const invoiceExpiresAt = computeInvoiceExpiresAt(
@@ -702,7 +735,9 @@ async function startServer() {
   app.post('/api/pricing/quote', rateLimit('pricing_quote', 60, 15 * 60 * 1000), async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     const { programId, packageCode, transferDate } = req.body as Record<string, unknown>;
-    const quote = await resolveAuthoritativePackagePricing(programId, packageCode);
+    const quote = await resolveAuthoritativePackagePricing(programId, packageCode, {
+      allowLegacyFallback: true,
+    });
     if (!quote) {
       res.status(400).json({ error: 'Program atau pilihan paket tidak ditemukan.' });
       return;
@@ -1141,7 +1176,7 @@ async function startServer() {
       lembaga: String(institution || '-').slice(0, 180),
       jabatan: String(position || '-').slice(0, 120),
       registrasi: String(registrationNumber).slice(0, 40),
-      program: String(programName || 'Kelas Intensif AI untuk Pengelolaan Sekolah & Pesantren').slice(0, 180),
+      program: String(programName || 'SAKITA INTENSIVE AI BOOTCAMP').slice(0, 180),
       paket: String(packageName || 'Paket Pelatihan SAKITA').slice(0, 80),
       penginapan: lodgingText,
       nominal: formatRupiahServer(Number(amount || 0)),
@@ -1264,8 +1299,8 @@ async function startServer() {
       program: String(programName || ''),
       paket: String(packageName || 'Paket Pelatihan SAKITA').slice(0, 80),
       penginapan: lodgingText,
-      tanggal: String(dateLabel || '28–31 Desember 2026'),
-      lokasi: String(location || 'Hotel Grand Makmur, Jambi'),
+      tanggal: String(dateLabel || '28–30 Desember 2026'),
+      lokasi: String(location || 'Hotel Grand Makmur Jambi'),
       komunitas: verifiedCommunityLink,
     };
     const subject = notifRuntimeConfig.verifiedEmailSubject || 'Pembayaran Terverifikasi (LUNAS) - Sekolah AI Kita';

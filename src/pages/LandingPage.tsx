@@ -9,23 +9,20 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  ClipboardList,
-  Code2,
+  Clock,
   Copy,
   ExternalLink,
   FileCheck2,
   GraduationCap,
   ImageIcon,
+  Info,
   Landmark,
   Layers,
-  LayoutDashboard,
   MapPin,
   Menu,
   MessageCircle,
   Minus,
   Plus,
-  Rocket,
-  School,
   ShieldCheck,
   Sparkles,
   Store,
@@ -41,6 +38,7 @@ import { LegalModal } from '../components/landing/LegalModal';
 import { TrainerProfileSection } from '../components/landing/TrainerProfileSection';
 import { useToast } from '../context/ToastContext';
 import {
+  DAILY_SESSION_TIMETABLE,
   DEFAULT_DEMO_APPS,
   DEFAULT_PROGRAM,
   DEFAULT_TRAINERS,
@@ -48,7 +46,9 @@ import {
   getProgramFormatLabel,
   getProgramPackages,
   getProgramStatusLabel,
-  PACKAGE_LEARNING_BENEFITS,
+  INITIAL_FACILITIES,
+  INITIAL_JAMBI_DAY_SCHEDULES,
+  OFFICIAL_JAMBI_WA_MESSAGE,
 } from '../lib/defaults';
 import { computeRemainingSeats, formatRupiah, toWhatsappLink } from '../lib/format';
 import {
@@ -72,7 +72,6 @@ import { useServerClock } from '../lib/serverClock';
 import type {
   DemoAppItem,
   Program,
-  ProjectItem,
   TrainerProfile,
   TrainingPackageCode,
   WebsiteSettings,
@@ -82,195 +81,121 @@ interface LandingPageProps {
   navigate: (path: string) => void;
   initialProgramSlug?: string;
   isDedicatedEventRoute?: boolean;
+  initialSection?: 'pelatihan';
 }
 
-const PROBLEMS = [
-  {
-    title: 'Biaya pembuatan aplikasi yang mahal',
-    detail:
-      'Pengembangan sistem sekolah khusus melalui vendor sering kali membutuhkan anggaran puluhan hingga ratusan juta rupiah.',
-  },
-  {
-    title: 'Ketergantungan terhadap vendor & programmer',
-    detail:
-      'Setiap perubahan kebutuhan administrasi harus menunggu antrean vendor dengan biaya pemeliharaan berkelanjutan.',
-  },
-  {
-    title: 'Administrasi lembaga masih manual',
-    detail:
-      'Pencatatan PPDB, SPP, absensi, dan laporan bulanan di kertas atau file terpisah menyita waktu staf setiap pekan.',
-  },
-  {
-    title: 'Data pendidikan belum terintegrasi',
-    detail:
-      'Data akademik, keuangan, kepengasuhan asrama, dan tahfidz tersebar di berbagai divisi tanpa satu sumber data.',
-  },
-  {
-    title: 'Keterbatasan tenaga IT internal',
-    detail:
-      'Banyak sekolah dan pesantren unggulan belum memiliki tim programmer penuh waktu untuk membangun sistem digital sendiri.',
-  },
-  {
-    title: 'Sulit memantau perkembangan lembaga',
-    detail:
-      'Pimpinan membutuhkan waktu lama untuk menghimpun laporan aktual sebelum mengambil keputusan strategis.',
-  },
+const V4_PROBLEMS = [
+  'Ingin membuat aplikasi untuk usaha atau organisasi, tetapi biaya jasa pembuatan aplikasi terlalu mahal.',
+  'Punya banyak ide aplikasi, website, dan produk digital yang selalu tertunda karena tidak bisa coding.',
+  'Pekerjaan administrasi, pencatatan, dan laporan harian masih manual sehingga menyita banyak waktu.',
+  'Ingin memiliki website profil atau landing page profesional, namun selalu bergantung pada vendor eksternal.',
+  'Merasa tertinggal oleh perkembangan AI dan bingung mulai belajar praktik dari mana.',
+  'Ingin memiliki keterampilan digital yang relevan untuk pekerjaan maupun membuka peluang jasa baru.',
+  'Khawatir AI terlalu teknis atau sulit dipelajari karena tidak berlatar belakang IT.',
 ];
 
-const TRAINING_ADVANTAGES = [
+const V4_TARGET_AUDIENCE = [
   {
-    icon: Layers,
-    title: '100% Kelas Praktik',
-    desc: 'Bukan seminar teori — langsung membangun aplikasi fungsional sejak hari pertama.',
-  },
-  {
-    icon: LayoutDashboard,
-    title: '10 Proyek Aplikasi Nyata',
-    desc: 'Mulai dari PPDB, Keuangan SPP, Akademik, CBT, hingga Website Lembaga.',
-  },
-  {
-    icon: Code2,
-    title: 'Tanpa Harus Menguasai Coding',
-    desc: 'Alur praktik terstruktur memanfaatkan AI modern cukup dengan bahasa sehari-hari.',
-  },
-  {
-    icon: Users,
-    title: 'Pendampingan Intensif',
-    desc: 'Kuota dibatasi maksimal 30 peserta agar bimbingan praktik tetap fokus dan optimal.',
-  },
-  {
-    icon: Building2,
-    title: 'Solusi Digital Pendidikan',
-    desc: 'Dirancang sesuai kebutuhan operasional nyata sekolah, pesantren, dan yayasan.',
-  },
-  {
-    icon: Briefcase,
-    title: 'Peluang Bisnis Aplikasi',
-    desc: 'Bekal wawasan membangun jasa pembuatan maupun penjualan produk aplikasi digital.',
-  },
-];
-
-const TARGET_AUDIENCE = [
-  {
-    role: 'Kepala Sekolah',
-    icon: School,
-    desc: 'Merancang modernisasi layanan akademik, tata kelola, dan dashboard pemantauan unit sekolah.',
-  },
-  {
-    role: 'Pimpinan Pondok Pesantren',
-    icon: Landmark,
-    desc: 'Mengintegrasikan administrasi santri, tahfidz, asrama, layanan makan, dan kepengasuhan secara tertib.',
-  },
-  {
-    role: 'Guru & Tenaga Pendidik',
-    icon: GraduationCap,
-    desc: 'Mempermudah pencatatan nilai, rapor, ujian digital, absensi, dan pendampingan belajar siswa.',
-  },
-  {
-    role: 'Operator & Staf Administrasi',
-    icon: ClipboardList,
-    desc: 'Mengotomatisasi alur PPDB, pencatatan keuangan SPP, dan rekap pelaporan operasional harian.',
-  },
-  {
-    role: 'Pengelola Yayasan Pendidikan',
-    icon: Building2,
-    desc: 'Menghadirkan kemandirian teknologi lintas unit pendidikan secara lebih efisien dan terukur.',
-  },
-  {
-    role: 'Pengusaha & Pelaku UMKM',
+    code: 'A',
+    role: 'Pengusaha & UMKM',
     icon: Store,
-    desc: 'Membangun aplikasi pendukung operasional usaha, pencatatan, dan layanan pelanggan dengan bantuan AI.',
+    desc: 'Membangun aplikasi kasir, katalog produk, landing page penjualan, pencatatan transaksi, hingga dashboard usaha sendiri.',
   },
   {
-    role: 'Calon Pengusaha Digital',
-    icon: Rocket,
-    desc: 'Mempelajari alur perancangan aplikasi dan wawasan pengembangan jasa maupun produk digital.',
+    code: 'B',
+    role: 'Pendidikan & Pesantren',
+    icon: GraduationCap,
+    desc: 'Guru, kepala sekolah, operator, dan pengelola pesantren yang ingin membangun PPDB, SPP, akademik, absensi, dan sistem santri.',
   },
   {
-    role: 'Pemula yang Ingin Menguasai AI',
+    code: 'C',
+    role: 'Pemerintahan & Perkantoran',
+    icon: Landmark,
+    desc: 'ASN, perangkat desa, staf administrasi, dan manajer untuk surat-menyurat, arsip dokumen, serta dashboard monitoring.',
+  },
+  {
+    code: 'D',
+    role: 'Freelancer & Content Creator',
     icon: Sparkles,
-    desc: 'Belajar secara terstruktur dari dasar praktik tanpa perlu memiliki latar belakang IT atau coding.',
+    desc: 'Membangun website portofolio, landing page klien, tool produktivitas, dan membuka peluang jasa pembuatan produk digital.',
+  },
+  {
+    code: 'E',
+    role: 'Mahasiswa & Pelajar',
+    icon: Layers,
+    desc: 'Menyiapkan portofolio proyek digital nyata, aplikasi tugas akhir, serta keterampilan praktis yang dicari di dunia kerja.',
+  },
+  {
+    code: 'F',
+    role: 'Masyarakat Umum',
+    icon: Users,
+    desc: 'Siapa pun yang ingin naik kelas dari sekadar pengguna teknologi menjadi pencipta solusi digital, ramah untuk pemula.',
   },
 ];
 
-const PARTICIPANT_DELIVERABLES: string[] = [
-  'Keterampilan membangun aplikasi dengan bantuan AI.',
-  'Pengalaman praktik langsung 10 proyek aplikasi digital.',
-  'File proyek hasil praktik pelatihan.',
-  'Pemahaman cara mempublikasikan aplikasi secara online.',
-  'Kemampuan mengembangkan aplikasi sesuai kebutuhan lembaga.',
-  'Wawasan membangun bisnis jasa pembuatan aplikasi.',
-  'Wawasan memasarkan aplikasi sebagai produk digital.',
-  'Akses Komunitas Sekolah AI Kita.',
+const V4_BENEFIT_PILLARS = [
+  {
+    label: '01 · Kemandirian & Produktivitas',
+    accent: 'cyan' as const,
+    items: [
+      'Memahami alur kerja menciptakan aplikasi, website, dan landing page menggunakan AI dari nol.',
+      'Mampu merancang aplikasi pribadi untuk mendukung pekerjaan, catatan, maupun produktivitas harian.',
+      'Mengurangi ketergantungan penuh pada vendor untuk kebutuhan sistem dasar dan halaman web.',
+      'Meningkatkan efisiensi administrasi dan digitalisasi data secara terstruktur.',
+    ],
+  },
+  {
+    label: '02 · Solusi Usaha, Lembaga & Instansi',
+    accent: 'gold' as const,
+    items: [
+      'Membangun landing page dan website profesional untuk usaha, UMKM, sekolah, maupun personal brand.',
+      'Menerapkan konsep aplikasi kasir, pencatatan usaha, serta manajemen sekolah dan pesantren.',
+      'Merancang dashboard monitoring dan aplikasi pelayanan publik atau perkantoran sesuai kebutuhan.',
+      'Mengembangkan ulang dan menyesuaikan fitur proyek secara mandiri setelah pelatihan selesai.',
+    ],
+  },
+  {
+    label: '03 · Karya, Publikasi & Peluang Baru',
+    accent: 'emerald' as const,
+    items: [
+      'Memahami cara mempublikasikan website dan aplikasi agar dapat diakses secara online.',
+      'Memiliki 10 target proyek praktik lintas sektor sebagai fondasi portofolio digital.',
+      'Memahami dasar penyusunan penawaran jasa pembuatan website dan aplikasi untuk klien.',
+      'Mendapatkan wawasan pengembangan produk digital sebagai peluang penghasilan baru.',
+      'Terhubung dengan Komunitas SAKITA untuk diskusi, pembaruan ilmu, dan kolaborasi lanjutan.',
+    ],
+  },
 ];
 
-interface DayModuleTab {
+const V4_PRODUCT_TYPES = [
+  'Aplikasi Pribadi',
+  'Aplikasi Bisnis & UMKM',
+  'Aplikasi Sekolah & Pesantren',
+  'Aplikasi Pemerintahan',
+  'Aplikasi Perkantoran',
+  'Website Profesional',
+  'Landing Page Marketing',
+  'Dashboard Monitoring',
+];
+
+const DEFAULT_SEO_TITLE =
+  'SEKOLAH AI KITA | Pelatihan Membuat Aplikasi dan Website dengan AI Tanpa Coding';
+const DEFAULT_SEO_DESC =
+  'Belajar membuat aplikasi, website dan landing page menggunakan AI bersama SEKOLAH AI KITA. Terbuka untuk pengusaha, guru, sekolah, pesantren, pegawai, mahasiswa dan masyarakat umum.';
+
+interface DayScheduleView {
   dayLabel: string;
   dateNote: string;
   focusTitle: string;
   summary: string;
-  projects: ProjectItem[];
   highlights: string[];
-}
-
-function buildFourDayTabs(projects: ProjectItem[]): DayModuleTab[] {
-  return [
-    {
-      dayLabel: 'Hari 1',
-      dateNote: '28 Desember 2026',
-      focusTitle: 'Fondasi Membangun Aplikasi dengan AI & Sistem Inti Lembaga',
-      summary:
-        'Memahami alur kerja membangun aplikasi berbasis AI tanpa harus bisa coding, dilanjutkan praktik langsung 3 sistem utama lembaga.',
-      projects: projects.slice(0, 3),
-      highlights: [
-        'Pengenalan ekosistem AI & metode merancang struktur aplikasi dari kebutuhan nyata lembaga',
-        'Praktik langsung merancang antarmuka, formulir digital, dan alur pencatatan data',
-      ],
-    },
-    {
-      dayLabel: 'Hari 2',
-      dateNote: '29 Desember 2026',
-      focusTitle: 'Otomatisasi Evaluasi, Absensi & Pembinaan Pendidikan',
-      summary:
-        'Memperdalam praktik pembangunan aplikasi evaluasi belajar, pencatatan kehadiran real-time, serta pemantauan capaian tahfidz.',
-      projects: projects.slice(3, 6),
-      highlights: [
-        'Praktik alur ujian digital, rekap otomatis, dan laporan perkembangan peserta didik',
-        'Pendampingan penyesuaian fitur sesuai karakteristik sekolah maupun pesantren peserta',
-      ],
-    },
-    {
-      dayLabel: 'Hari 3',
-      dateNote: '30 Desember 2026',
-      focusTitle: 'Digitalisasi Ekosistem Pesantren & Dashboard Pimpinan',
-      summary:
-        'Membangun modul operasional kepengasuhan asrama, layanan konsumsi, serta dashboard terpadu untuk pemantauan pimpinan lembaga.',
-      projects: projects.slice(6, 9),
-      highlights: [
-        'Integrasi laporan lintas unit agar pimpinan memperoleh ringkasan data yang tertib',
-        'Review langsung proyek praktik bersama pemateri untuk memastikan aplikasi berjalan baik',
-      ],
-    },
-    {
-      dayLabel: 'Hari 4',
-      dateNote: '31 Desember 2026',
-      focusTitle: 'Website Lembaga, Publikasi Online & Peluang Bisnis Digital',
-      summary:
-        'Menyelesaikan proyek website profil lembaga, mempraktikkan publikasi aplikasi secara online, serta wawasan jasa & produk digital.',
-      projects: projects.slice(9, 10),
-      highlights: [
-        'Pemahaman cara mempublikasikan aplikasi secara online agar siap diakses pengguna',
-        'Wawasan membangun bisnis jasa pembuatan aplikasi & memasarkan aplikasi sebagai produk digital',
-        'Pengarahan lanjutan & kolaborasi bersama Komunitas Sekolah AI Kita',
-      ],
-    },
-  ];
 }
 
 export function LandingPage({
   navigate,
   initialProgramSlug,
   isDedicatedEventRoute = false,
+  initialSection,
 }: LandingPageProps) {
   const { toast } = useToast();
   const [settings, setSettings] = useState<WebsiteSettings>(DEFAULT_WEBSITE_SETTINGS);
@@ -280,12 +205,9 @@ export function LandingPage({
   const [selectedProgramId, setSelectedProgramId] = useState<string>(DEFAULT_PROGRAM.id);
   const [eventFilter, setEventFilter] = useState<'all' | 'open' | 'upcoming' | 'offline' | 'online'>('all');
 
-  // Interactive UI & Progressive Disclosure States
+  // Interactive UI States
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [showProblemDetail, setShowProblemDetail] = useState(false);
-  const [showProgramDetail, setShowProgramDetail] = useState(false);
   const [activeDayTab, setActiveDayTab] = useState(0);
-  const [showDeliverables, setShowDeliverables] = useState(false);
   const [activeHotelIdx, setActiveHotelIdx] = useState(0);
   const [facilitiesModalOpen, setFacilitiesModalOpen] = useState(false);
   const [expandedPackages, setExpandedPackages] = useState<Record<string, boolean>>({});
@@ -341,6 +263,16 @@ export function LandingPage({
     };
   }, [initialProgramSlug]);
 
+  // Smooth scroll to multi-event catalog when entering via /pelatihan
+  useEffect(() => {
+    if (initialSection !== 'pelatihan') return;
+    const timer = window.setTimeout(() => {
+      const el = document.getElementById('katalog-pelatihan');
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [initialSection]);
+
   // Escape key & scroll-lock for Facilities Modal and Photo Lightbox
   useEffect(() => {
     if (!facilitiesModalOpen && !previewPhoto) return;
@@ -367,6 +299,7 @@ export function LandingPage({
     () => resolveProgramPackagePricings(programPackages, activeProgram, serverNowMs),
     [programPackages, activeProgram, serverNowMs],
   );
+  const primaryPricing = pricingSummary.packages[0] || null;
   const startingPrice = pricingSummary.lowestEffectivePrice;
   const startingNormalPrice = pricingSummary.lowestNormalPrice;
   const hasActiveEarlyBird = pricingSummary.hasAnyActivePromo;
@@ -382,30 +315,40 @@ export function LandingPage({
   const isProgramFull = remainingSeats <= 0;
   const isProgramUpcoming = activeProgram.status === 'upcoming';
   const isProgramClosed = activeProgram.status !== 'open';
+
   const waLink = toWhatsappLink(
     settings.whatsappNumber || '085121634560',
-    `Halo Admin SAKITA, saya ingin bertanya mengenai program ${activeProgram.name}.`,
+    isFlagshipProgram
+      ? OFFICIAL_JAMBI_WA_MESSAGE
+      : `Assalamu'alaikum, saya tertarik mengikuti ${activeProgram.name} (${activeProgram.dateLabel}). Mohon informasi pendaftarannya.`,
   );
 
-  // Sync dynamic page title & meta description for dedicated event pages
+  // Sync dynamic page title & meta tags for homepage vs dedicated event pages
   useEffect(() => {
-    const defaultTitle =
-      'Sekolah AI Kita (SAKITA) — Pelatihan AI Intensif & Membangun Aplikasi Tanpa Coding';
     const nextTitle = isDedicatedEventRoute
-      ? activeProgram.seoTitle?.trim() || `${activeProgram.name} — Sekolah AI Kita (SAKITA)`
-      : defaultTitle;
+      ? activeProgram.seoTitle?.trim() || `${activeProgram.name} — SEKOLAH AI KITA (SAKITA)`
+      : DEFAULT_SEO_TITLE;
+    const nextDesc = isDedicatedEventRoute
+      ? activeProgram.seoDescription?.trim() || activeProgram.description?.trim() || DEFAULT_SEO_DESC
+      : DEFAULT_SEO_DESC;
+
     document.title = nextTitle;
-    const metaDesc = document.querySelector('meta[name="description"]');
-    if (metaDesc && isDedicatedEventRoute) {
-      const desc = activeProgram.seoDescription?.trim() || activeProgram.description?.trim();
-      if (desc) metaDesc.setAttribute('content', desc.slice(0, 300));
-    }
+    const setMeta = (selector: string, val: string) => {
+      const el = document.querySelector(selector);
+      if (el) el.setAttribute('content', val.slice(0, 300));
+    };
+    setMeta('meta[name="description"]', nextDesc);
+    setMeta('meta[property="og:title"]', nextTitle);
+    setMeta('meta[property="og:description"]', nextDesc);
     return () => {
-      document.title = defaultTitle;
+      document.title = DEFAULT_SEO_TITLE;
+      setMeta('meta[name="description"]', DEFAULT_SEO_DESC);
+      setMeta('meta[property="og:title"]', DEFAULT_SEO_TITLE);
+      setMeta('meta[property="og:description"]', DEFAULT_SEO_DESC);
     };
   }, [isDedicatedEventRoute, activeProgram]);
 
-  // Filter mentors assigned to the active event (falls back to all published mentors if unset)
+  // Filter mentors assigned to the active event
   const activeEventTrainers = useMemo(() => {
     if (!activeProgram.mentorIds || activeProgram.mentorIds.length === 0) {
       return trainers;
@@ -428,7 +371,6 @@ export function LandingPage({
   }, [programs, eventFilter]);
 
   const isPrimaryShowcase = activeProgram.isFeatured && !initialProgramSlug;
-  const heroEyebrow = activeProgram.batchLabel || settings.heroEyebrow || 'PROGRAM PELATIHAN AI SAKITA';
   const heroHeadline =
     activeProgram.headline?.trim() ||
     (isPrimaryShowcase ? settings.heroHeadline : activeProgram.name);
@@ -451,22 +393,27 @@ export function LandingPage({
     [activeProgram.curriculum, isFlagshipProgram, settings.projects],
   );
 
-  const dayTabs: DayModuleTab[] = useMemo(() => {
+  const dayTabs: DayScheduleView[] = useMemo(() => {
     if (activeProgram.daySchedules && activeProgram.daySchedules.length > 0) {
       return activeProgram.daySchedules.map((d) => ({
         dayLabel: d.dayLabel,
         dateNote: d.dateNote || activeProgram.dateLabel,
         focusTitle: d.focusTitle,
         summary: d.summary,
-        projects: [],
         highlights: d.highlights || [],
       }));
     }
     if (isFlagshipProgram) {
-      return buildFourDayTabs(projects);
+      return INITIAL_JAMBI_DAY_SCHEDULES.map((d) => ({
+        dayLabel: d.dayLabel,
+        dateNote: d.dateNote || activeProgram.dateLabel,
+        focusTitle: d.focusTitle,
+        summary: d.summary,
+        highlights: d.highlights || [],
+      }));
     }
     return [];
-  }, [activeProgram.daySchedules, activeProgram.dateLabel, isFlagshipProgram, projects]);
+  }, [activeProgram.daySchedules, activeProgram.dateLabel, isFlagshipProgram]);
 
   const liveDemoApps = useMemo(
     () =>
@@ -475,14 +422,6 @@ export function LandingPage({
         .sort((a, b) => a.orderNumber - b.orderNumber),
     [demoApps],
   );
-
-  const targetAudience =
-    activeProgram.targetAudience && activeProgram.targetAudience.length > 0
-      ? activeProgram.targetAudience.map((item, idx) => ({
-          ...item,
-          icon: TARGET_AUDIENCE[idx % TARGET_AUDIENCE.length].icon,
-        }))
-      : TARGET_AUDIENCE;
 
   const rawFaqs = settings.faqs?.length ? settings.faqs : DEFAULT_WEBSITE_SETTINGS.faqs;
   const faqs = rawFaqs.filter(
@@ -501,12 +440,20 @@ export function LandingPage({
   const safeHotelIdx = hotelGallery.length > 0 ? activeHotelIdx % hotelGallery.length : 0;
   const activeHotelPhoto = hotelGallery[safeHotelIdx];
 
-  // Reset active day tab when switching programs
+  const venueFacilities = useMemo(() => {
+    if (activeProgram.facilities && activeProgram.facilities.length > 0) {
+      return activeProgram.facilities;
+    }
+    if (primaryPricing?.packageOption.confirmedFacilities?.length) {
+      return primaryPricing.packageOption.confirmedFacilities;
+    }
+    return INITIAL_FACILITIES;
+  }, [activeProgram.facilities, primaryPricing]);
+
   useEffect(() => {
     setActiveDayTab(0);
   }, [activeProgram.id]);
 
-  // Fire Meta Pixel ViewContent once per session per viewed program (non-PII)
   useEffect(() => {
     trackMetaViewContent({
       programId: activeProgram.id,
@@ -528,7 +475,7 @@ export function LandingPage({
 
   const selectProgram = (prog: Program, scrollToTop = false) => {
     setSelectedProgramId(prog.id);
-    const nextPath = `/event/${encodeURIComponent(prog.slug || prog.id)}`;
+    const nextPath = `/pelatihan/${encodeURIComponent(prog.slug || prog.id)}`;
     navigate(nextPath);
     if (scrollToTop) {
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -536,12 +483,12 @@ export function LandingPage({
   };
 
   const handleCopyProgramLink = async (prog: Program) => {
-    const shareUrl = `${window.location.origin}/event/${encodeURIComponent(prog.slug || prog.id)}`;
+    const shareUrl = `${window.location.origin}/pelatihan/${encodeURIComponent(prog.slug || prog.id)}`;
     try {
       await navigator.clipboard.writeText(shareUrl);
-      toast('success', 'Link event pelatihan berhasil disalin', shareUrl);
+      toast('success', 'Link pelatihan berhasil disalin', shareUrl);
     } catch {
-      toast('info', 'Salin link event pelatihan', shareUrl);
+      toast('info', 'Salin link pelatihan', shareUrl);
     }
   };
 
@@ -566,24 +513,48 @@ export function LandingPage({
 
   const navLinks = [
     { href: '#tentang', label: 'Tentang' },
+    { href: '#materi', label: 'Kurikulum' },
     { href: '#demo-aplikasi', label: 'Demo Aplikasi', highlight: true },
     { href: '#pemateri', label: 'Mentor' },
-    { href: '#materi', label: 'Materi' },
-    { href: '#fasilitas', label: 'Paket' },
+    { href: '#jadwal', label: 'Jadwal' },
+    { href: '#fasilitas', label: 'Biaya' },
     { href: '#faq', label: 'FAQ' },
   ];
 
   const activeDay = dayTabs[activeDayTab] || dayTabs[0];
+  const heroPrimaryCtaLabel = isProgramUpcoming
+    ? 'Segera Dibuka'
+    : isProgramClosed
+      ? 'Pendaftaran Ditutup'
+      : isProgramFull
+        ? 'Daftar Tunggu'
+        : 'Daftar Pelatihan Sekarang';
+
+  const pricingPrimaryCtaLabel = isProgramUpcoming
+    ? 'Segera Dibuka'
+    : isProgramClosed
+      ? 'Pendaftaran Ditutup'
+      : isProgramFull
+        ? 'Daftar Tunggu Pelatihan'
+        : hasActiveEarlyBird
+          ? promoConfig.ctaLabel || 'Daftar & Amankan Harga Promo'
+          : 'Daftar Pelatihan Sekarang';
 
   return (
     <div id="beranda" className="min-h-screen overflow-x-hidden bg-[#080F1D] text-[#F8FAFC]">
       {/* =====================================================================
-          TOP NAVIGATION (Strict 3-Zone Contract, Single Row, Zero Clutter)
+          TOP NAVIGATION (Single Row, Clean, Midnight Navy & Champagne Gold)
          ===================================================================== */}
       <header className="sticky top-0 z-40 border-b border-slate-800/80 bg-[#080F1D]/92 backdrop-blur-md">
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-6 px-4 sm:px-6 lg:px-8">
+        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
           <a
             href="#beranda"
+            onClick={(e) => {
+              if (isDedicatedEventRoute || initialSection) {
+                e.preventDefault();
+                navigate('/');
+              }
+            }}
             className="rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22D3EE]"
           >
             <BrandMark
@@ -595,7 +566,7 @@ export function LandingPage({
 
           <nav
             aria-label="Navigasi Utama"
-            className="hidden items-center gap-6 text-sm font-medium text-[#94A3B8] lg:flex"
+            className="hidden items-center gap-5 text-sm font-medium text-[#94A3B8] lg:flex"
           >
             {navLinks.map((link) => (
               <a
@@ -616,9 +587,9 @@ export function LandingPage({
             <button
               type="button"
               onClick={() => goToRegister()}
-              className="inline-flex h-10 shrink-0 items-center justify-center rounded-lg bg-[#22D3EE] px-4 text-sm font-semibold text-[#080F1D] transition-colors hover:bg-[#22D3EE]/90 whitespace-nowrap"
+              className="inline-flex h-10 shrink-0 items-center justify-center rounded-lg bg-gradient-to-r from-[#D4AF37] to-[#E5C55C] px-4 text-xs font-bold text-[#080F1D] transition-all hover:brightness-105 whitespace-nowrap sm:text-sm"
             >
-              Daftar Sekarang
+              Daftar Pelatihan
             </button>
             <button
               type="button"
@@ -653,7 +624,7 @@ export function LandingPage({
       </header>
 
       <main>
-        {/* Dedicated Event Context Bar (Only on /event/:slug, /pelatihan/:slug, /program/:slug) */}
+        {/* Dedicated Event Context Bar */}
         {isDedicatedEventRoute && (
           <div className="border-b border-slate-800/90 bg-[#0B1528]">
             <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-xs sm:px-6 lg:px-8">
@@ -687,22 +658,22 @@ export function LandingPage({
                 className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-[#080F1D] px-2.5 py-1 text-[11px] font-semibold text-slate-200 transition-colors hover:border-[#22D3EE] hover:text-[#22D3EE]"
               >
                 <Copy className="h-3 w-3" />
-                <span>Salin Link Event</span>
+                <span>Salin Link Pelatihan</span>
               </button>
             </div>
           </div>
         )}
 
         {/* ===================================================================
-            01. HERO SECTION (Executive Minimalist — Old Mock Dashboard Removed)
+            01. HERO SECTION (Broad Inclusive Positioning + Jambi Executive Card)
            =================================================================== */}
-        <section className="relative overflow-hidden border-b border-slate-800/80 sakita-grid-bg py-7 sm:py-9 lg:py-12">
+        <section className="relative overflow-hidden border-b border-slate-800/80 sakita-grid-bg py-8 sm:py-10 lg:py-12">
           <div
-            className="pointer-events-none absolute inset-x-0 top-0 h-80 bg-gradient-to-b from-[#6366F1]/12 via-[#22D3EE]/6 to-transparent"
+            className="pointer-events-none absolute inset-x-0 top-0 h-80 bg-gradient-to-b from-[#D4AF37]/10 via-[#22D3EE]/6 to-transparent"
             aria-hidden="true"
           />
           <div className="relative mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-            <div className="grid grid-cols-1 items-center gap-6 lg:grid-cols-12 lg:gap-10">
+            <div className="grid grid-cols-1 items-center gap-7 lg:grid-cols-12 lg:gap-10">
               {/* Left Copy Column */}
               <motion.div
                 initial={{ opacity: 0, y: 10 }}
@@ -711,11 +682,11 @@ export function LandingPage({
                 className="lg:col-span-7"
               >
                 <div className="flex flex-wrap items-center gap-2.5">
-                  <p className="font-mono text-xs font-semibold uppercase tracking-[0.16em] text-[#22D3EE]">
-                    SEKOLAH AI KITA (SAKITA) · {heroEyebrow}
+                  <p className="font-mono text-xs font-semibold uppercase tracking-[0.15em] text-[#22D3EE]">
+                    SEKOLAH AI KITA (SAKITA) · BELAJAR. BERKARYA. MENGHASILKAN.
                   </p>
                   {hasActiveEarlyBird && (
-                    <span className="inline-flex items-center gap-1.5 rounded-md border border-[#D4AF37]/50 bg-[#D4AF37]/12 px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-[#EBD077]">
+                    <span className="inline-flex items-center rounded-md border border-[#D4AF37]/50 bg-[#D4AF37]/12 px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-[#EBD077]">
                       {promoConfig.name || 'EARLY BIRD SPECIAL'}
                     </span>
                   )}
@@ -723,81 +694,79 @@ export function LandingPage({
 
                 <h1
                   className="mt-3 font-display font-bold tracking-tight text-[#F8FAFC] [text-wrap:balance]"
-                  style={{ fontSize: 'clamp(2.1rem, 3.8vw, 3.45rem)', lineHeight: 1.08 }}
+                  style={{ fontSize: 'clamp(2.05rem, 3.6vw, 3.35rem)', lineHeight: 1.09 }}
                 >
                   {heroHeadlineLines.length >= 2 ? (
                     <>
                       <span className="block">{heroHeadlineLines[0]}</span>
-                      <span className="mt-1 block text-[#22D3EE]">
+                      <span className="mt-1 block text-[#EBD077]">
                         {heroHeadlineLines.slice(1).join(' ')}
                       </span>
                     </>
                   ) : (
-                    heroHeadline
+                    <>
+                      <span className="block">{heroHeadline}</span>
+                      <span className="mt-1 block text-[#EBD077]">Tanpa Harus Bisa Coding.</span>
+                    </>
                   )}
                 </h1>
 
-                <p className="mt-4 max-w-2xl font-display text-base font-medium leading-relaxed text-[#E2E8F0] sm:text-lg [text-wrap:balance]">
-                  “{heroSubheadline}”
+                <p className="mt-4 max-w-2xl text-sm leading-relaxed text-[#E2E8F0] sm:text-base [text-wrap:balance]">
+                  {heroSubheadline}
                 </p>
 
-                {hasActiveEarlyBird && promoConfig.description && (
-                  <p className="mt-3 max-w-2xl text-xs leading-relaxed text-[#EBD077] sm:text-sm">
-                    {promoConfig.description}
-                  </p>
-                )}
+                <p className="mt-2.5 font-display text-sm font-semibold text-[#22D3EE] sm:text-[15px]">
+                  “Dari Pengguna Teknologi Menjadi Pencipta Teknologi.”
+                </p>
 
                 {/* Primary & Secondary CTAs */}
                 <div className="mt-5 flex flex-wrap items-center gap-3">
-                  <a
-                    href="#fasilitas"
-                    className={`inline-flex h-12 items-center justify-center gap-2 rounded-xl px-6 text-sm font-bold text-[#080F1D] transition-all whitespace-nowrap shrink-0 ${
+                  <button
+                    type="button"
+                    disabled={isProgramClosed}
+                    onClick={() => goToRegister()}
+                    className={`inline-flex h-12 items-center justify-center gap-2 rounded-xl px-6 text-sm font-bold text-[#080F1D] transition-all disabled:opacity-50 whitespace-nowrap shrink-0 ${
                       hasActiveEarlyBird && !isProgramClosed && !isProgramUpcoming && !isProgramFull
                         ? 'bg-gradient-to-r from-[#D4AF37] to-[#E5C55C] hover:brightness-105'
                         : 'bg-[#22D3EE] hover:bg-[#22D3EE]/90'
                     }`}
                   >
-                    <span>
-                      {isProgramUpcoming
-                        ? 'Segera Dibuka'
-                        : isProgramClosed
-                          ? 'Pendaftaran Ditutup'
-                          : isProgramFull
-                            ? 'Lihat Paket & Daftar Tunggu'
-                            : hasActiveEarlyBird
-                              ? promoConfig.ctaLabel || 'Amankan Harga Early Bird Sekarang'
-                              : 'Daftar Sekarang'}
-                    </span>
+                    <span>{heroPrimaryCtaLabel}</span>
                     {!isProgramClosed && <ArrowRight className="h-4 w-4" />}
-                  </a>
+                  </button>
                   <a
                     href="#demo-aplikasi"
                     className="inline-flex h-12 items-center justify-center gap-2 rounded-xl border border-[#22D3EE]/45 bg-[#0F172A]/90 px-5 text-sm font-semibold text-[#22D3EE] transition-colors hover:border-[#22D3EE] hover:bg-[#0F172A] whitespace-nowrap shrink-0"
                   >
-                    <span>Lihat Demo Aplikasi</span>
+                    <span>Lihat Aplikasi yang Bisa Kamu Buat</span>
                   </a>
                 </div>
 
-                {/* 4 Concise Highlights */}
-                <div className="mt-5 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                <p className="mt-2.5 text-xs text-[#94A3B8]">
+                  Terbuka untuk semua kalangan dan profesi · Tidak harus berlatar belakang IT.
+                </p>
+
+                {/* 5 Concise Highlights */}
+                <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
                   {[
-                    activeProgram.durationLabel,
-                    `${moduleCount} Proyek Aplikasi Nyata`,
-                    activeProgram.format ? getProgramFormatLabel(activeProgram.format) : '100% Kelas Praktik',
-                    'Tanpa Harus Bisa Coding',
+                    isFlagshipProgram ? '3 Hari Pelatihan Intensif' : activeProgram.durationLabel,
+                    `${moduleCount} Target Proyek Digital`,
+                    'Praktik Bersama Mentor',
+                    'Ramah Pemula',
+                    'Tanpa Harus Coding',
                   ].map((item) => (
                     <div
                       key={item}
-                      className="flex items-center gap-2 rounded-xl border border-slate-800/90 bg-[#0F172A]/80 px-3 py-2.5 text-xs font-medium text-[#E2E8F0]"
+                      className="flex items-center gap-2 rounded-xl border border-slate-800/90 bg-[#0F172A]/80 px-2.5 py-2 text-[11px] font-medium text-[#E2E8F0]"
                     >
-                      <Check className="h-3.5 w-3.5 shrink-0 text-[#22D3EE]" />
+                      <Check className="h-3.5 w-3.5 shrink-0 text-[#10B981]" />
                       <span className="leading-tight">{item}</span>
                     </div>
                   ))}
                 </div>
               </motion.div>
 
-              {/* Right Column: Clean Executive Investment & Schedule Card */}
+              {/* Right Column: Executive Bootcamp & Early Bird Card */}
               <motion.div
                 initial={{ opacity: 0, y: 12 }}
                 animate={{ opacity: 1, y: 0 }}
@@ -824,19 +793,17 @@ export function LandingPage({
                         : 'border-slate-700/80 shadow-[0_24px_60px_-28px_rgba(34,211,238,0.2)]'
                     }`}
                   >
-                    {/* Prominent Price Summary */}
+                    {/* Top Program & Promo Header */}
                     <div className="border-b border-slate-800/90 pb-4">
                       <div className="flex items-center justify-between gap-2">
                         <p
-                          className={`font-mono text-[11px] font-semibold uppercase tracking-[0.14em] ${
+                          className={`font-mono text-[11px] font-bold uppercase tracking-[0.14em] ${
                             hasActiveEarlyBird ? 'text-[#EBD077]' : 'text-[#22D3EE]'
                           }`}
                         >
                           {hasActiveEarlyBird
                             ? promoConfig.name || 'EARLY BIRD SPECIAL'
-                            : programPackages.length > 1
-                              ? 'Investasi Pelatihan Mulai'
-                              : 'Investasi Pelatihan'}
+                            : 'INVESTASI PELATIHAN'}
                         </p>
                         <span
                           className={`text-[11px] font-semibold ${
@@ -857,51 +824,42 @@ export function LandingPage({
                         </span>
                       </div>
 
+                      <h2 className="mt-1.5 font-display text-base font-bold text-[#F8FAFC] sm:text-lg">
+                        {activeProgram.name}
+                      </h2>
+
                       {hasActiveEarlyBird &&
                         promoConfig.showStrikethrough &&
                         startingNormalPrice > startingPrice && (
-                          <div className="mt-2 flex flex-wrap items-center gap-2">
+                          <div className="mt-2.5 flex flex-wrap items-center gap-2">
                             <span className="font-mono text-xs text-slate-400 line-through tabular-nums">
                               {formatRupiah(startingNormalPrice)}
                             </span>
                             {promoConfig.showSavings && (
                               <span className="rounded border border-[#10B981]/40 bg-[#10B981]/12 px-2 py-0.5 font-mono text-[10px] font-bold text-[#34D399] tabular-nums">
-                                Hemat s.d. {formatRupiah(startingNormalPrice - startingPrice)}
+                                Hemat {formatRupiah(startingNormalPrice - startingPrice)}
+                                {primaryPricing && primaryPricing.savingsPercentage > 0
+                                  ? ` (${primaryPricing.savingsPercentage}%)`
+                                  : ''}
                               </span>
                             )}
                           </div>
                         )}
 
-                      <p className="mt-1 font-mono text-3xl font-bold tracking-tight text-[#F8FAFC] tabular-nums sm:text-4xl">
-                        {startingPrice === 0 ? 'Gratis' : formatRupiah(startingPrice)}
-                      </p>
-
-                      {hasActiveEarlyBird && promoConfig.normalPriceNotice ? (
-                        <p className="mt-1 text-xs font-medium text-[#EBD077]">
-                          {promoConfig.normalPriceNotice}
+                      <div className="mt-1 flex items-baseline gap-2">
+                        <p
+                          className={`font-mono text-3xl font-bold tracking-tight tabular-nums sm:text-4xl ${
+                            hasActiveEarlyBird ? 'text-[#EBD077]' : 'text-[#F8FAFC]'
+                          }`}
+                        >
+                          {startingPrice === 0 ? 'Gratis' : formatRupiah(startingPrice)}
                         </p>
-                      ) : (
-                        <p className="mt-1 text-xs text-[#94A3B8]">
-                          {isFlagshipProgram ? (
-                            <>
-                              Tersedia <strong className="text-[#E2E8F0]">Paket Hemat</strong> (tanpa
-                              penginapan) &amp;{' '}
-                              <strong className="text-[#EBD077]">Paket Premium</strong> (dengan
-                              penginapan).
-                            </>
-                          ) : programPackages.length > 1 ? (
-                            <>
-                              Tersedia{' '}
-                              <strong className="text-[#E2E8F0]">
-                                {programPackages.length} pilihan paket
-                              </strong>{' '}
-                              sesuai kebutuhan peserta.
-                            </>
-                          ) : (
-                            programPackages[0]?.lodgingDetailLabel ||
-                            programPackages[0]?.lodgingShortLabel ||
-                            'Akses penuh materi praktik & pendampingan bersama mentor SAKITA.'
-                          )}
+                        <span className="text-xs text-[#94A3B8]">/ peserta</span>
+                      </div>
+
+                      {hasActiveEarlyBird && promoConfig.normalPriceNotice && (
+                        <p className="mt-1 text-xs font-medium text-[#CBD5E1]">
+                          {promoConfig.normalPriceNotice}
                         </p>
                       )}
 
@@ -917,7 +875,7 @@ export function LandingPage({
                               hideWhenExpired
                               title={
                                 promoDeadlineLabel
-                                  ? `Batas Early Bird · ${promoDeadlineLabel}`
+                                  ? `Promo Berakhir · ${promoDeadlineLabel} Pukul 23.59`
                                   : 'Batas Waktu Early Bird'
                               }
                               timezoneLabel={promoTimezoneLabel}
@@ -926,14 +884,25 @@ export function LandingPage({
                         )}
                     </div>
 
-                    {/* Confirmed Training Schedule & Quota */}
-                    <dl className="mt-4 space-y-2.5 text-xs sm:text-[13px]">
+                    {/* Schedule & Venue Info */}
+                    <dl className="mt-4 space-y-2 text-xs sm:text-[13px]">
                       <div className="flex items-center justify-between gap-3">
                         <dt className="inline-flex items-center gap-2 text-[#94A3B8]">
                           <Calendar className="h-3.5 w-3.5 text-[#22D3EE]" />
                           <span>Tanggal</span>
                         </dt>
-                        <dd className="font-semibold text-[#F8FAFC]">{activeProgram.dateLabel}</dd>
+                        <dd className="font-semibold text-[#F8FAFC] text-right">
+                          {activeProgram.dateLabel}
+                        </dd>
+                      </div>
+                      <div className="flex items-center justify-between gap-3">
+                        <dt className="inline-flex items-center gap-2 text-[#94A3B8]">
+                          <Clock className="h-3.5 w-3.5 text-[#22D3EE]" />
+                          <span>Waktu</span>
+                        </dt>
+                        <dd className="font-semibold text-[#F8FAFC] text-right">
+                          {activeProgram.durationLabel}
+                        </dd>
                       </div>
                       <div className="flex items-center justify-between gap-3">
                         <dt className="inline-flex items-center gap-2 text-[#94A3B8]">
@@ -947,7 +916,7 @@ export function LandingPage({
                       <div className="flex items-center justify-between gap-3">
                         <dt className="inline-flex items-center gap-2 text-[#94A3B8]">
                           <Users className="h-3.5 w-3.5 text-[#22D3EE]" />
-                          <span>Kuota Kelas</span>
+                          <span>Kuota</span>
                         </dt>
                         <dd className="font-semibold text-[#EBD077] tabular-nums">
                           Kuota Terbatas {activeProgram.quota} Peserta
@@ -955,13 +924,19 @@ export function LandingPage({
                       </div>
                     </dl>
 
-                    {/* Live Demo Quick Access Strip */}
+                    {isFlagshipProgram && (
+                      <p className="mt-3.5 rounded-lg border border-slate-800 bg-[#080F1D]/80 px-3 py-2 text-[11px] text-[#94A3B8]">
+                        Biaya pelatihan <strong className="text-[#E2E8F0]">tidak termasuk penginapan</strong>. Termasuk ruang pelatihan hotel, makan siang, coffee break, dan pendampingan penuh 3 hari.
+                      </p>
+                    )}
+
+                    {/* Live Demo Quick Access */}
                     {liveDemoApps.length > 0 && (
-                      <div className="mt-4 border-t border-slate-800/90 pt-4">
+                      <div className="mt-4 border-t border-slate-800/90 pt-3.5">
                         <p className="text-[11px] font-medium text-[#CBD5E1]">
-                          Bukan Sekadar Teori. Coba langsung demo aplikasi:
+                          Coba langsung contoh aplikasi yang bisa kamu buat:
                         </p>
-                        <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
                           {liveDemoApps.slice(0, 2).map((app) => (
                             <a
                               key={app.id}
@@ -991,304 +966,40 @@ export function LandingPage({
         </section>
 
         {/* ===================================================================
-            02. PERMASALAHAN & SOLUSI (Compact 2-Column + Progressive Disclosure)
+            02. BRAND POSITIONING STRIP + MULTI-EVENT CATALOG
            =================================================================== */}
-        <section id="tentang" className="border-b border-slate-800/80 py-7 sm:py-9 lg:py-12">
+        <section className="border-b border-slate-800/80 bg-[#0B1426] py-7 sm:py-9">
           <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-            <div className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-12 lg:gap-5">
-              {/* Left: Concise Challenge List */}
-              <div className="rounded-2xl border border-slate-800 bg-[#0F172A]/70 p-5 sm:p-6 lg:col-span-6">
-                <p className="font-mono text-xs font-semibold uppercase tracking-[0.14em] text-[#22D3EE]">
-                  Tantangan Digitalisasi Lembaga
+            <div className="grid grid-cols-1 items-center gap-5 lg:grid-cols-12">
+              <div className="lg:col-span-5">
+                <p className="font-mono text-xs font-semibold uppercase tracking-[0.15em] text-[#EBD077]">
+                  Satu Keterampilan, Ribuan Kemungkinan.
                 </p>
-                <h2 className="mt-2 font-display text-2xl font-bold tracking-tight text-[#F8FAFC] sm:text-3xl [text-wrap:balance]">
-                  Teknologi Tidak Harus Mahal dan Rumit.
+                <h2 className="mt-1.5 font-display text-xl font-bold tracking-tight text-[#F8FAFC] sm:text-2xl [text-wrap:balance]">
+                  Platform Pelatihan AI Praktis untuk Semua Kalangan.
                 </h2>
-                <ul className="mt-4 space-y-2.5">
-                  {PROBLEMS.slice(0, 5).map((item, idx) => (
-                    <li
-                      key={item.title}
-                      className="flex items-start gap-2.5 text-sm text-[#CBD5E1]"
-                    >
-                      <span className="mt-0.5 font-mono text-xs font-semibold text-[#94A3B8] tabular-nums">
-                        0{idx + 1}
-                      </span>
-                      <span>{item.title}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-
-              {/* Right: Strong SAKITA Solution Statement */}
-              <div className="flex flex-col justify-between rounded-2xl border border-[#22D3EE]/30 bg-gradient-to-br from-[#0F1E3A] via-[#0F172A] to-[#080F1D] p-5 sm:p-6 lg:col-span-6">
-                <div>
-                  <p className="font-mono text-xs font-semibold uppercase tracking-[0.14em] text-[#22D3EE]">
-                    Solusi Sekolah AI Kita (SAKITA)
-                  </p>
-                  <p className="mt-3 font-display text-lg font-bold leading-snug text-[#F8FAFC] sm:text-xl [text-wrap:balance]">
-                    “Bayangkan jika sekolah dan pesantren Bapak/Ibu mampu membangun sistem digital
-                    sendiri, tanpa harus bergantung pada vendor aplikasi yang mahal.”
-                  </p>
-                  <p className="mt-3 text-sm leading-relaxed text-[#CBD5E1]">
-                    Dengan kecerdasan buatan (AI), Anda belajar menerjemahkan kebutuhan nyata
-                    menjadi aplikasi fungsional—hemat biaya untuk lembaga sekaligus membuka peluang
-                    jasa & produk digital baru.
-                  </p>
-                </div>
-
-                <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-slate-800/80 pt-4">
-                  <span className="font-mono text-[11px] font-medium text-[#EBD077]">
-                    Belajar AI · Bangun Aplikasi · Peluang Penghasilan
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setShowProblemDetail((v) => !v)}
-                    aria-expanded={showProblemDetail}
-                    className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-700 bg-[#080F1D]/80 px-3.5 text-xs font-semibold text-[#F8FAFC] transition-colors hover:border-[#22D3EE] hover:text-[#22D3EE]"
-                  >
-                    <span>
-                      {showProblemDetail ? 'Tutup Penjelasan' : 'Lihat Penjelasan Lengkap'}
-                    </span>
-                    <ChevronDown
-                      className={`h-3.5 w-3.5 transition-transform duration-200 ${
-                        showProblemDetail ? 'rotate-180 text-[#22D3EE]' : ''
-                      }`}
-                    />
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {/* Expandable Full Problem & 3-Pillar Explanation */}
-            <AnimatePresence initial={false}>
-              {showProblemDetail && (
-                <motion.div
-                  initial={{ height: 0, opacity: 0 }}
-                  animate={{ height: 'auto', opacity: 1 }}
-                  exit={{ height: 0, opacity: 0 }}
-                  transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
-                  className="overflow-hidden"
-                >
-                  <div className="mt-4 space-y-4">
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                      {PROBLEMS.map((item, idx) => (
-                        <div
-                          key={item.title}
-                          className="rounded-xl border border-slate-800 bg-[#0F172A]/60 p-4"
-                        >
-                          <p className="font-mono text-[11px] text-[#22D3EE] tabular-nums">
-                            0{idx + 1}
-                          </p>
-                          <h3 className="mt-1 font-display text-sm font-semibold text-[#F8FAFC]">
-                            {item.title}
-                          </h3>
-                          <p className="mt-1 text-xs leading-relaxed text-[#94A3B8]">
-                            {item.detail}
-                          </p>
-                        </div>
-                      ))}
-                    </div>
-
-                    <div className="grid grid-cols-1 divide-y divide-slate-800 rounded-2xl border border-slate-800 bg-[#0F172A]/80 md:grid-cols-3 md:divide-x md:divide-y-0">
-                      <div className="p-4 sm:p-5">
-                        <p className="font-mono text-xs font-semibold text-[#22D3EE]">01</p>
-                        <h3 className="mt-1 font-display text-base font-bold text-[#F8FAFC]">
-                          Belajar AI Secara Praktis
-                        </h3>
-                        <p className="mt-1.5 text-xs leading-relaxed text-[#94A3B8]">
-                          Pelajari langkah terstruktur menerjemahkan ide dan alur kerja menjadi
-                          sistem digital modern cukup dengan bahasa sehari-hari.
-                        </p>
-                      </div>
-                      <div className="p-4 sm:p-5">
-                        <p className="font-mono text-xs font-semibold text-[#22D3EE]">02</p>
-                        <h3 className="mt-1 font-display text-base font-bold text-[#F8FAFC]">
-                          Bangun Aplikasi Sendiri
-                        </h3>
-                        <p className="mt-1.5 text-xs leading-relaxed text-[#94A3B8]">
-                          Mandiri membuat aplikasi PPDB, keuangan, akademik, absensi, hingga website
-                          lembaga sendiri tanpa bergantung pada vendor mahal.
-                        </p>
-                      </div>
-                      <div className="p-4 sm:p-5">
-                        <p className="font-mono text-xs font-semibold text-[#10B981]">03</p>
-                        <h3 className="mt-1 font-display text-base font-bold text-[#F8FAFC]">
-                          Buka Peluang Penghasilan Baru
-                        </h3>
-                        <p className="mt-1.5 text-xs leading-relaxed text-[#94A3B8]">
-                          Membekali Anda membuat dan menjual aplikasi siap pakai maupun jasa
-                          pembuatan sistem digital kepada sekolah, pesantren, dan instansi lain.
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </div>
-        </section>
-
-        {/* ===================================================================
-            03. KEUNGGULAN PELATIHAN (6 Compact Cards + Target Peserta Disclosure)
-           =================================================================== */}
-        <section
-          id="program"
-          className="border-b border-slate-800/80 bg-[#0F172A]/35 py-7 sm:py-9 lg:py-12"
-        >
-          <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-              <div className="max-w-2xl">
-                <p className="font-mono text-xs font-semibold uppercase tracking-[0.14em] text-[#22D3EE]">
-                  Keunggulan Program SAKITA
+                <p className="mt-2 text-xs leading-relaxed text-[#CBD5E1] sm:text-sm">
+                  SAKITA bukan hanya tempat belajar membuat aplikasi sekolah dan pesantren —
+                  meski sektor pendidikan tetap menjadi salah satu keunggulan utama kami. Di sini,
+                  siapa pun belajar menciptakan berbagai produk digital nyata menggunakan AI.
                 </p>
-                <h2 className="mt-2 font-display text-2xl font-bold tracking-tight text-[#F8FAFC] sm:text-3xl lg:text-4xl [text-wrap:balance]">
-                  Bukan Sekadar Belajar AI. Saatnya Menciptakan Solusi Nyata.
-                </h2>
               </div>
-              <button
-                type="button"
-                onClick={() => setShowProgramDetail((v) => !v)}
-                aria-expanded={showProgramDetail}
-                className="inline-flex h-9 w-fit items-center gap-1.5 rounded-lg border border-slate-700 bg-[#080F1D]/80 px-3.5 text-xs font-semibold text-[#E2E8F0] transition-colors hover:border-[#22D3EE] hover:text-[#22D3EE] whitespace-nowrap"
-              >
-                <span>
-                  {showProgramDetail
-                    ? 'Tutup Target Peserta & Detail'
-                    : 'Lihat Target Peserta & Detail Program'}
-                </span>
-                <ChevronDown
-                  className={`h-3.5 w-3.5 transition-transform duration-200 ${
-                    showProgramDetail ? 'rotate-180 text-[#22D3EE]' : ''
-                  }`}
-                />
-              </button>
-            </div>
-
-            {/* 6 Compact Advantage Cards */}
-            <div className="mt-5 grid grid-cols-1 gap-3.5 sm:mt-6 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3">
-              {TRAINING_ADVANTAGES.map((adv) => {
-                const AdvIcon = adv.icon;
-                return (
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:col-span-7">
+                {V4_PRODUCT_TYPES.map((type) => (
                   <div
-                    key={adv.title}
-                    className="flex items-start gap-3.5 rounded-2xl border border-slate-800/90 bg-[#0F172A]/80 p-4 transition-colors hover:border-[#22D3EE]/40 sm:p-5"
+                    key={type}
+                    className="flex items-center gap-2 rounded-xl border border-slate-800 bg-[#080F1D]/80 px-3 py-2.5 text-xs font-medium text-[#E2E8F0]"
                   >
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-700/80 bg-[#080F1D] text-[#22D3EE]">
-                      <AdvIcon className="h-5 w-5" />
-                    </div>
-                    <div className="min-w-0">
-                      <h3 className="font-display text-sm font-bold text-[#F8FAFC] sm:text-base">
-                        {adv.title}
-                      </h3>
-                      <p className="mt-1 text-xs leading-relaxed text-[#94A3B8] sm:text-[13px]">
-                        {adv.desc}
-                      </p>
-                    </div>
+                    <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#D4AF37]" aria-hidden="true" />
+                    <span className="leading-snug">{type}</span>
                   </div>
-                );
-              })}
+                ))}
+              </div>
             </div>
 
-            {/* Expandable Target Peserta, Active Program Details & Dual Opportunities */}
-            <AnimatePresence initial={false}>
-              {showProgramDetail && (
-                <motion.div
-                  initial={{ height: 0, opacity: 0 }}
-                  animate={{ height: 'auto', opacity: 1 }}
-                  exit={{ height: 0, opacity: 0 }}
-                  transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
-                  className="overflow-hidden"
-                >
-                  <div className="mt-5 space-y-5 border-t border-slate-800 pt-5">
-                    {/* Active Program Summary & Copy Link */}
-                    <div className="flex flex-col justify-between gap-4 rounded-2xl border border-[#22D3EE]/25 bg-[#080F1D]/80 p-5 md:flex-row md:items-center">
-                      <div className="max-w-2xl">
-                        <p className="font-mono text-[11px] font-semibold text-[#22D3EE]">
-                          {activeProgram.batchLabel}
-                        </p>
-                        <h3 className="mt-1 font-display text-lg font-bold text-[#F8FAFC]">
-                          {activeProgram.name}
-                        </h3>
-                        <p className="mt-1 text-xs leading-relaxed text-[#94A3B8] sm:text-sm">
-                          {activeProgram.description}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => void handleCopyProgramLink(activeProgram)}
-                        className="inline-flex h-9 w-fit shrink-0 items-center gap-1.5 rounded-lg border border-slate-700 bg-[#0F172A] px-3.5 text-xs font-semibold text-[#E2E8F0] transition-colors hover:border-[#22D3EE] hover:text-[#22D3EE]"
-                      >
-                        <Copy className="h-3.5 w-3.5" />
-                        <span>Salin Link Program</span>
-                      </button>
-                    </div>
-
-                    {/* Siapa yang Cocok Mengikuti Pelatihan Ini? */}
-                    <div>
-                      <p className="font-mono text-xs font-semibold uppercase tracking-[0.14em] text-[#22D3EE]">
-                        Target Peserta Pelatihan
-                      </p>
-                      <h3 className="mt-1 font-display text-lg font-bold text-[#F8FAFC] sm:text-xl">
-                        Siapa yang Cocok Mengikuti Pelatihan Ini?
-                      </h3>
-                      <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                        {targetAudience.map((item) => {
-                          const AudienceIcon = item.icon || GraduationCap;
-                          return (
-                            <div
-                              key={item.role}
-                              className="rounded-xl border border-slate-800 bg-[#0F172A]/75 p-4"
-                            >
-                              <AudienceIcon className="h-4 w-4 text-[#22D3EE]" />
-                              <h4 className="mt-2 font-display text-sm font-semibold text-[#F8FAFC]">
-                                {item.role}
-                              </h4>
-                              <p className="mt-1 text-xs leading-relaxed text-[#94A3B8]">
-                                {item.desc}
-                              </p>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    {/* Satu Pelatihan, Dua Peluang Besar */}
-                    <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                      <div className="rounded-2xl border border-[#22D3EE]/25 bg-[#0F172A]/85 p-5">
-                        <p className="font-mono text-[11px] font-semibold text-[#22D3EE]">
-                          PELUANG 01
-                        </p>
-                        <h4 className="mt-1 font-display text-base font-bold text-[#F8FAFC]">
-                          Kemandirian Digital Lembaga
-                        </h4>
-                        <p className="mt-1.5 text-xs leading-relaxed text-[#94A3B8] sm:text-sm">
-                          Bangun dan kembangkan sistem digital sekolah atau pesantren Anda secara
-                          mandiri, menekan ketergantungan pada vendor eksternal dan menyesuaikan
-                          fitur sesuai kebutuhan nyata lembaga.
-                        </p>
-                      </div>
-                      <div className="rounded-2xl border border-[#10B981]/25 bg-[#0F172A]/85 p-5">
-                        <p className="font-mono text-[11px] font-semibold text-[#10B981]">
-                          PELUANG 02
-                        </p>
-                        <h4 className="mt-1 font-display text-base font-bold text-[#F8FAFC]">
-                          Peluang Bisnis Digital
-                        </h4>
-                        <p className="mt-1.5 text-xs leading-relaxed text-[#94A3B8] sm:text-sm">
-                          Keterampilan membangun dan mempublikasikan aplikasi berbasis AI membuka
-                          wawasan merintis jasa pembuatan aplikasi bagi lembaga, UMKM, maupun
-                          memasarkan produk digital.
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
-
-            {/* Automatic Multi-Event Training Catalog (Shown when Admin publishes >1 active event) */}
-            {programs.length > 1 && (
-              <div className="mt-7 border-t border-slate-800 pt-6">
+            {/* Multi-Event Catalog (shown when >1 event or via /pelatihan route) */}
+            {(programs.length > 1 || initialSection === 'pelatihan') && (
+              <div id="katalog-pelatihan" className="mt-7 border-t border-slate-800 pt-6">
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
                   <div>
                     <p className="font-mono text-xs font-semibold uppercase tracking-[0.14em] text-[#22D3EE]">
@@ -1299,31 +1010,32 @@ export function LandingPage({
                     </h3>
                   </div>
 
-                  {/* Filter Controls */}
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {(
-                      [
-                        ['all', 'Semua'],
-                        ['open', 'Dibuka'],
-                        ['upcoming', 'Segera Dibuka'],
-                        ['offline', 'Tatap Muka'],
-                        ['online', 'Online / Hybrid'],
-                      ] as const
-                    ).map(([key, label]) => (
-                      <button
-                        key={key}
-                        type="button"
-                        onClick={() => setEventFilter(key)}
-                        className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
-                          eventFilter === key
-                            ? 'border-[#22D3EE] bg-[#22D3EE]/12 text-[#22D3EE]'
-                            : 'border-slate-800 bg-[#080F1D]/80 text-slate-300 hover:border-slate-700 hover:text-white'
-                        }`}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
+                  {programs.length > 1 && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {(
+                        [
+                          ['all', 'Semua'],
+                          ['open', 'Dibuka'],
+                          ['upcoming', 'Segera Dibuka'],
+                          ['offline', 'Tatap Muka'],
+                          ['online', 'Online / Hybrid'],
+                        ] as const
+                      ).map(([key, label]) => (
+                        <button
+                          key={key}
+                          type="button"
+                          onClick={() => setEventFilter(key)}
+                          className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                            eventFilter === key
+                              ? 'border-[#22D3EE] bg-[#22D3EE]/12 text-[#22D3EE]'
+                              : 'border-slate-800 bg-[#080F1D]/80 text-slate-300 hover:border-slate-700 hover:text-white'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
                 <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
@@ -1348,7 +1060,7 @@ export function LandingPage({
                         key={prog.id}
                         className={`flex flex-col justify-between rounded-2xl border p-4 transition-colors sm:p-5 ${
                           isSelected
-                            ? 'border-[#22D3EE] bg-[#0F172A]'
+                            ? 'border-[#D4AF37]/60 bg-[#0F172A]'
                             : 'border-slate-800 bg-[#080F1D]/85 hover:border-slate-700'
                         }`}
                       >
@@ -1398,7 +1110,7 @@ export function LandingPage({
                             <p className="font-mono text-sm font-bold text-[#EBD077] tabular-nums">
                               {progStartPrice === 0
                                 ? 'Gratis'
-                                : `Mulai ${formatRupiah(progStartPrice)}`}
+                                : formatRupiah(progStartPrice)}
                             </p>
                             {progPricing.hasAnyActivePromo && (
                               <span className="rounded border border-[#D4AF37]/40 bg-[#D4AF37]/12 px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase tracking-wider text-[#EBD077]">
@@ -1413,7 +1125,7 @@ export function LandingPage({
                             onClick={() => selectProgram(prog, true)}
                             className={`inline-flex h-9 flex-1 items-center justify-center rounded-lg border px-3 text-xs font-semibold transition-colors whitespace-nowrap ${
                               isSelected
-                                ? 'border-[#22D3EE]/60 bg-[#22D3EE]/10 text-[#22D3EE]'
+                                ? 'border-[#D4AF37]/60 bg-[#D4AF37]/10 text-[#EBD077]'
                                 : 'border-slate-700 bg-[#0F172A] text-[#F8FAFC] hover:border-slate-500'
                             }`}
                           >
@@ -1453,15 +1165,289 @@ export function LandingPage({
         </section>
 
         {/* ===================================================================
-            04. GALERI APLIKASI SAKITA (Published Real Demos Only)
+            03. MASALAH & SOLUSI (Compact 2-Column)
            =================================================================== */}
-        <DemoAppGallerySection
-          demoApps={demoApps}
-          onModalChange={setGalleryModalOpen}
-        />
+        <section id="tentang" className="border-b border-slate-800/80 py-8 sm:py-10 lg:py-12">
+          <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+            <div className="grid grid-cols-1 items-stretch gap-5 lg:grid-cols-12">
+              {/* Left: 7 Relatable Problems */}
+              <div className="rounded-2xl border border-slate-800 bg-[#0F172A]/75 p-5 sm:p-6 lg:col-span-7">
+                <p className="font-mono text-xs font-semibold uppercase tracking-[0.14em] text-[#22D3EE]">
+                  Tantangan di Era Digital
+                </p>
+                <h2 className="mt-2 font-display text-2xl font-bold tracking-tight text-[#F8FAFC] sm:text-3xl [text-wrap:balance]">
+                  Berapa Banyak Ide yang Belum Kamu Wujudkan?
+                </h2>
+                <ul className="mt-4 space-y-2.5">
+                  {V4_PROBLEMS.map((problem, idx) => (
+                    <li
+                      key={problem}
+                      className="flex items-start gap-2.5 text-xs leading-relaxed text-[#CBD5E1] sm:text-sm"
+                    >
+                      <span className="mt-0.5 font-mono text-[11px] font-semibold text-[#D4AF37] tabular-nums">
+                        0{idx + 1}
+                      </span>
+                      <span>{problem}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              {/* Right: SAKITA Solution */}
+              <div className="flex flex-col justify-between rounded-2xl border border-[#D4AF37]/30 bg-gradient-to-br from-[#121D35] via-[#0F172A] to-[#080F1D] p-5 sm:p-6 lg:col-span-5">
+                <div>
+                  <p className="font-mono text-xs font-semibold uppercase tracking-[0.14em] text-[#EBD077]">
+                    Solusi SAKITA
+                  </p>
+                  <h3 className="mt-2.5 font-display text-xl font-bold leading-snug text-[#F8FAFC] sm:text-2xl [text-wrap:balance]">
+                    AI membuka cara baru untuk membangun produk digital.
+                  </h3>
+                  <p className="mt-3 text-sm leading-relaxed text-[#CBD5E1]">
+                    Di SAKITA, kamu belajar bagaimana mengubah kebutuhan dan ide menjadi aplikasi
+                    yang dapat dicoba, dikembangkan, dan dipublikasikan — cukup dengan alur kerja AI
+                    yang terstruktur, tanpa harus menjadi programmer terlebih dahulu.
+                  </p>
+                  <p className="mt-3 text-xs leading-relaxed text-[#94A3B8]">
+                    Kamu tidak lagi hanya menunggu orang lain membangun solusi untukmu. Kamu sendiri
+                    yang memegang kendali atas ide, tampilan, dan pengembangan produk digitalmu.
+                  </p>
+                </div>
+
+                <div className="mt-6 border-t border-slate-800/80 pt-4">
+                  <p className="font-mono text-[11px] font-semibold text-[#EBD077]">
+                    Belajar. Berkarya. Menghasilkan.
+                  </p>
+                  <div className="mt-3 flex flex-wrap gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => goToRegister()}
+                      className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-[#22D3EE] px-4 text-xs font-bold text-[#080F1D] transition-colors hover:bg-[#22D3EE]/90"
+                    >
+                      <span>Mulai Belajar di SAKITA</span>
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </button>
+                    <a
+                      href="#demo-aplikasi"
+                      className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-slate-700 bg-[#080F1D]/80 px-3.5 text-xs font-semibold text-[#E2E8F0] transition-colors hover:border-[#22D3EE] hover:text-[#22D3EE]"
+                    >
+                      <span>Lihat Hasil Nyata</span>
+                    </a>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
 
         {/* ===================================================================
-            05. KENALI MENTOR SAKITA (Multi-Mentor Editorial Showcase)
+            04. TARGET PESERTA (6 Inclusive Sectors + Beginner Reassurance)
+           =================================================================== */}
+        <section
+          id="target-peserta"
+          className="border-b border-slate-800/80 bg-[#0F172A]/35 py-8 sm:py-10 lg:py-12"
+        >
+          <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+            <div className="max-w-3xl">
+              <p className="font-mono text-xs font-semibold uppercase tracking-[0.14em] text-[#22D3EE]">
+                Terbuka untuk Semua Kalangan
+              </p>
+              <h2 className="mt-2 font-display text-2xl font-bold tracking-tight text-[#F8FAFC] sm:text-3xl lg:text-4xl [text-wrap:balance]">
+                Pelatihan Ini untuk Siapa?
+              </h2>
+              <p className="mt-2 text-sm leading-relaxed text-[#CBD5E1] sm:text-base">
+                Apa pun profesimu, keterampilan AI dapat membuka kemungkinan baru.
+              </p>
+            </div>
+
+            <div className="mt-6 grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+              {V4_TARGET_AUDIENCE.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <div
+                    key={item.role}
+                    className="flex items-start gap-3.5 rounded-2xl border border-slate-800/90 bg-[#0F172A]/85 p-4 transition-colors hover:border-[#D4AF37]/40 sm:p-5"
+                  >
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-700/80 bg-[#080F1D] text-[#EBD077]">
+                      <Icon className="h-5 w-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[#22D3EE]">
+                        Sektor {item.code}
+                      </p>
+                      <h3 className="mt-0.5 font-display text-sm font-bold text-[#F8FAFC] sm:text-base">
+                        {item.role}
+                      </h3>
+                      <p className="mt-1 text-xs leading-relaxed text-[#94A3B8] sm:text-[13px]">
+                        {item.desc}
+                      </p>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Beginner Reassurance Strip */}
+            <div className="mt-5 grid grid-cols-1 gap-2.5 rounded-2xl border border-[#10B981]/30 bg-[#080F1D]/85 p-4 sm:grid-cols-3">
+              {[
+                'Tidak harus berlatar belakang IT.',
+                'Tidak harus memiliki pengalaman coding.',
+                'Pelatihan dirancang untuk pemula yang ingin belajar dari dasar.',
+              ].map((msg) => (
+                <div key={msg} className="flex items-center gap-2.5 text-xs font-medium text-[#E2E8F0] sm:text-[13px]">
+                  <Check className="h-4 w-4 shrink-0 text-[#10B981]" />
+                  <span>{msg}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* ===================================================================
+            05. MANFAAT PELATIHAN (13 Benefits + Honest Disclaimer)
+           =================================================================== */}
+        <section id="manfaat" className="border-b border-slate-800/80 bg-[#080F1D] py-8 sm:py-10 lg:py-12">
+          <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+            <div className="max-w-3xl">
+              <p className="font-mono text-xs font-semibold uppercase tracking-[0.14em] text-[#EBD077]">
+                Manfaat &amp; Nilai Pelatihan
+              </p>
+              <h2 className="mt-2 font-display text-2xl font-bold tracking-tight text-[#F8FAFC] sm:text-3xl lg:text-4xl [text-wrap:balance]">
+                Satu Keterampilan, Banyak Peluang.
+              </h2>
+              <p className="mt-2 text-sm leading-relaxed text-[#CBD5E1]">
+                Bekal praktis yang bisa langsung kamu terapkan untuk kebutuhan pribadi, lembaga,
+                bisnis, maupun pengembangan karier dan karya digital.
+              </p>
+            </div>
+
+            <div className="mt-6 grid grid-cols-1 gap-4 lg:grid-cols-3">
+              {V4_BENEFIT_PILLARS.map((pillar) => (
+                <div
+                  key={pillar.label}
+                  className="rounded-2xl border border-slate-800 bg-[#0F172A]/80 p-5"
+                >
+                  <p
+                    className={`font-mono text-xs font-bold uppercase tracking-wider ${
+                      pillar.accent === 'gold'
+                        ? 'text-[#EBD077]'
+                        : pillar.accent === 'emerald'
+                          ? 'text-[#34D399]'
+                          : 'text-[#22D3EE]'
+                    }`}
+                  >
+                    {pillar.label}
+                  </p>
+                  <ul className="mt-3.5 space-y-2.5">
+                    {pillar.items.map((item) => (
+                      <li
+                        key={item}
+                        className="flex items-start gap-2.5 text-xs leading-relaxed text-[#CBD5E1] sm:text-[13px]"
+                      >
+                        <Check
+                          className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${
+                            pillar.accent === 'gold'
+                              ? 'text-[#EBD077]'
+                              : pillar.accent === 'emerald'
+                                ? 'text-[#10B981]'
+                                : 'text-[#22D3EE]'
+                          }`}
+                        />
+                        <span>{item}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+
+            {/* Honest & Transparent Disclaimer */}
+            <div className="mt-5 flex items-start gap-3 rounded-xl border border-slate-800 bg-[#0F172A]/60 p-4 text-xs leading-relaxed text-[#94A3B8]">
+              <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#22D3EE]" />
+              <p>
+                <strong className="text-[#E2E8F0]">Catatan Transparansi:</strong> SAKITA membekali
+                peserta dengan keterampilan praktis dan wawasan bisnis digital — bukan janji
+                penghasilan pasti. Hasil setiap peserta bergantung pada praktik, konsistensi, dan
+                eksekusi masing-masing. Untuk publikasi aplikasi skala produksi, biaya layanan
+                operasional pihak ketiga seperti domain, hosting, database, atau kuota layanan AI
+                mungkin berlaku sesuai kebutuhan.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        {/* ===================================================================
+            06. KURIKULUM 10 TARGET PROYEK DIGITAL
+           =================================================================== */}
+        <section
+          id="materi"
+          className="border-b border-slate-800/80 bg-[#0F172A]/30 py-8 sm:py-10 lg:py-12"
+        >
+          <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+            <div className="max-w-3xl">
+              <p className="font-mono text-xs font-semibold uppercase tracking-[0.14em] text-[#22D3EE]">
+                Kurikulum Praktis Lintas Sektor
+              </p>
+              <h2 className="mt-2 font-display text-2xl font-bold tracking-tight text-[#F8FAFC] sm:text-3xl lg:text-4xl [text-wrap:balance]">
+                {moduleCount} Proyek Digital, Ribuan Peluang Inovasi
+              </h2>
+              <p className="mt-2 text-sm leading-relaxed text-[#CBD5E1] sm:text-base">
+                Pelajari cara membuat aplikasi, website, dan landing page untuk kebutuhan pribadi,
+                pendidikan, pekerjaan, bisnis, dan pemerintahan.
+              </p>
+            </div>
+
+            {projects.length > 0 && (
+              <div className="mt-6 grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-5">
+                {projects.map((proj) => (
+                  <article
+                    key={`${proj.number}-${proj.title}`}
+                    className="flex flex-col justify-between rounded-2xl border border-slate-800/90 bg-[#080F1D]/85 p-4 transition-colors hover:border-[#22D3EE]/45"
+                  >
+                    <div>
+                      <span className="font-mono text-[11px] font-bold text-[#EBD077] tabular-nums">
+                        PROYEK {proj.number}
+                      </span>
+                      <h3 className="mt-1.5 font-display text-sm font-bold leading-snug text-[#F8FAFC]">
+                        {proj.title}
+                      </h3>
+                      {proj.description && (
+                        <p className="mt-1.5 text-xs leading-relaxed text-[#94A3B8]">
+                          {proj.description}
+                        </p>
+                      )}
+                    </div>
+                    {proj.benefit && (
+                      <p className="mt-3 border-t border-slate-800/80 pt-2.5 text-[11px] leading-relaxed text-[#CBD5E1]">
+                        {proj.benefit}
+                      </p>
+                    )}
+                  </article>
+                ))}
+              </div>
+            )}
+
+            {/* Honest Scope Explanation for 10 Target Projects */}
+            <div className="mt-5 flex items-start gap-3 rounded-xl border border-[#D4AF37]/25 bg-[#121C32]/80 p-4 text-xs leading-relaxed text-[#E2E8F0]">
+              <Briefcase className="mt-0.5 h-4 w-4 shrink-0 text-[#EBD077]" />
+              <p>
+                <strong className="text-[#EBD077]">Target Praktik &amp; Eksplorasi Proyek:</strong>{' '}
+                Ke-{moduleCount} proyek di atas merupakan target praktik dan eksplorasi studi kasus
+                selama 3 hari pelatihan (bukan klaim seluruh sistem berskala kompleks akan selesai
+                100% dalam 3 hari). Fokus utama SAKITA adalah memastikan kamu menguasai alur kerja,
+                pola perancangan, dan cara mempublikasikan proyek agar mampu menyempurnakan dan
+                mengembangkannya secara mandiri setelah pelatihan.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        {/* ===================================================================
+            07. GALERI APLIKASI DEMO SAKITA (Smart Auto Preview Gallery — 6 Demos)
+           =================================================================== */}
+        <DemoAppGallerySection demoApps={demoApps} onModalChange={setGalleryModalOpen} />
+
+        {/* ===================================================================
+            08. TIM MENTOR SAKITA (Ahmad Mahbubi + Faceless Bunda Yasir)
            =================================================================== */}
         <TrainerProfileSection
           trainers={activeEventTrainers}
@@ -1472,7 +1458,7 @@ export function LandingPage({
         />
 
         {showMentorSection && trainers.length === 0 && (
-          <section className="border-b border-slate-800/80 py-7 sm:py-9 lg:py-12">
+          <section className="border-b border-slate-800/80 py-8 sm:py-10">
             <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
               <p className="font-mono text-xs font-semibold text-[#22D3EE]">Profil Mentor</p>
               <div className="mt-4 grid grid-cols-1 items-center gap-6 rounded-2xl border border-slate-800 bg-[#0F172A] p-5 lg:grid-cols-12">
@@ -1508,238 +1494,169 @@ export function LandingPage({
         )}
 
         {/* ===================================================================
-            06. MATERI & ALUR PELATIHAN 4 HARI (Interactive Horizontal Tabs)
+            09. JADWAL PELATIHAN 3 HARI & SESI HARIAN (08.00–17.00 WIB)
            =================================================================== */}
-        <section
-          id="materi"
-          className="border-b border-slate-800/80 bg-[#080F1D] py-7 sm:py-9 lg:py-12"
-        >
+        <section id="jadwal" className="border-b border-slate-800/80 bg-[#080F1D] py-8 sm:py-10 lg:py-12">
           <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
               <div className="max-w-2xl">
                 <p className="font-mono text-xs font-semibold uppercase tracking-[0.14em] text-[#22D3EE]">
-                  Kurikulum {moduleCount} Proyek Aplikasi · {activeProgram.durationLabel} · {activeProgram.dateLabel}
+                  Jadwal Pelaksanaan Resmi · {activeProgram.dateLabel}
                 </p>
                 <h2 className="mt-2 font-display text-2xl font-bold tracking-tight text-[#F8FAFC] sm:text-3xl lg:text-4xl [text-wrap:balance]">
-                  Materi {moduleCount} Proyek Nyata &amp; Jadwal Praktik
+                  Alur Pelatihan {activeProgram.durationLabel}
                 </h2>
+                <p className="mt-2 text-sm text-[#CBD5E1]">
+                  Dirancang padat, terstruktur, dan fokus praktik siang hari agar peserta tetap
+                  segar dan optimal selama 3 hari penuh.
+                </p>
               </div>
-
-              {isFlagshipProgram && (
-                <button
-                  type="button"
-                  onClick={() => setShowDeliverables((v) => !v)}
-                  aria-expanded={showDeliverables}
-                  className="inline-flex h-9 w-fit items-center gap-1.5 rounded-lg border border-slate-700 bg-[#0F172A] px-3.5 text-xs font-semibold text-[#E2E8F0] transition-colors hover:border-[#22D3EE] hover:text-[#22D3EE] whitespace-nowrap"
-                >
-                  <span>
-                    {showDeliverables ? 'Tutup Output Peserta' : 'Lihat 8 Output yang Dibawa Pulang'}
-                  </span>
-                  <ChevronDown
-                    className={`h-3.5 w-3.5 transition-transform duration-200 ${
-                      showDeliverables ? 'rotate-180 text-[#22D3EE]' : ''
-                    }`}
-                  />
-                </button>
-              )}
             </div>
 
-            {dayTabs.length > 0 && activeDay ? (
-              <>
-                {/* Horizontal Day Tabs */}
-                <div
-                  role="tablist"
-                  aria-label="Alur Jadwal Pelatihan"
-                  className="mt-5 flex gap-2 overflow-x-auto pb-1 no-scrollbar sm:mt-6"
-                >
-                  {dayTabs.map((tab, idx) => {
-                    const isActive = idx === activeDayTab;
-                    return (
-                      <button
-                        key={`${tab.dayLabel}-${idx}`}
-                        type="button"
-                        role="tab"
-                        aria-selected={isActive}
-                        onClick={() => setActiveDayTab(idx)}
-                        className={`flex shrink-0 flex-col items-start rounded-xl border px-4 py-2.5 text-left transition-all ${
-                          isActive
-                            ? 'border-[#22D3EE] bg-[#22D3EE]/12 text-[#F8FAFC]'
-                            : 'border-slate-800 bg-[#0F172A]/70 text-[#94A3B8] hover:border-slate-700 hover:text-[#E2E8F0]'
-                        }`}
-                      >
-                        <span
-                          className={`font-display text-sm font-bold ${
-                            isActive ? 'text-[#22D3EE]' : 'text-[#F8FAFC]'
-                          }`}
-                        >
-                          {tab.dayLabel}
-                        </span>
-                        <span className="text-[11px] opacity-85">{tab.dateNote}</span>
-                      </button>
-                    );
-                  })}
-                </div>
+            <div className="mt-6 grid grid-cols-1 gap-5 lg:grid-cols-12">
+              {/* Left: 3-Day Curriculum Tabs */}
+              <div className="lg:col-span-7">
+                {dayTabs.length > 0 && activeDay && (
+                  <>
+                    <div
+                      role="tablist"
+                      aria-label="Alur Jadwal Pelatihan 3 Hari"
+                      className="flex gap-2 overflow-x-auto pb-1 no-scrollbar"
+                    >
+                      {dayTabs.map((tab, idx) => {
+                        const isActive = idx === activeDayTab;
+                        return (
+                          <button
+                            key={`${tab.dayLabel}-${idx}`}
+                            type="button"
+                            role="tab"
+                            aria-selected={isActive}
+                            onClick={() => setActiveDayTab(idx)}
+                            className={`flex flex-1 min-w-[140px] flex-col items-start rounded-xl border px-4 py-2.5 text-left transition-all ${
+                              isActive
+                                ? 'border-[#D4AF37] bg-[#D4AF37]/12 text-[#F8FAFC]'
+                                : 'border-slate-800 bg-[#0F172A]/75 text-[#94A3B8] hover:border-slate-700 hover:text-[#E2E8F0]'
+                            }`}
+                          >
+                            <span
+                              className={`font-display text-sm font-bold ${
+                                isActive ? 'text-[#EBD077]' : 'text-[#F8FAFC]'
+                              }`}
+                            >
+                              {tab.dayLabel}
+                            </span>
+                            <span className="text-[11px] opacity-90">{tab.dateNote}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
 
-                {/* Active Tab Panel */}
-                <div
-                  role="tabpanel"
-                  className="mt-4 rounded-2xl border border-slate-800 bg-[#0F172A]/75 p-5 sm:p-6"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3.5">
-                    <div>
+                    <div
+                      role="tabpanel"
+                      className="mt-3.5 rounded-2xl border border-slate-800 bg-[#0F172A]/80 p-5 sm:p-6"
+                    >
                       <span className="font-mono text-xs font-semibold text-[#22D3EE]">
                         {activeDay.dayLabel} · {activeDay.dateNote}
                       </span>
                       <h3 className="mt-1 font-display text-lg font-bold text-[#F8FAFC] sm:text-xl">
                         {activeDay.focusTitle}
                       </h3>
+                      {activeDay.summary && (
+                        <p className="mt-2.5 text-sm leading-relaxed text-[#CBD5E1]">
+                          {activeDay.summary}
+                        </p>
+                      )}
+                      {activeDay.highlights.length > 0 && (
+                        <ul className="mt-4 space-y-2 border-t border-slate-800/80 pt-4">
+                          {activeDay.highlights.map((hl) => (
+                            <li
+                              key={hl}
+                              className="flex items-start gap-2.5 text-xs text-[#CBD5E1] sm:text-sm"
+                            >
+                              <Check className="mt-0.5 h-4 w-4 shrink-0 text-[#10B981]" />
+                              <span>{hl}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
                     </div>
-                  </div>
-
-                  {activeDay.summary && (
-                    <p className="mt-3 text-sm leading-relaxed text-[#CBD5E1]">
-                      {activeDay.summary}
-                    </p>
-                  )}
-
-                  {/* Projects Practiced on Selected Day */}
-                  {activeDay.projects.length > 0 && (
-                    <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-3">
-                      {activeDay.projects.map((proj) => (
-                        <div
-                          key={`${proj.number}-${proj.title}`}
-                          className="rounded-xl border border-slate-800/90 bg-[#080F1D]/80 p-4"
-                        >
-                          <span className="font-mono text-[11px] font-semibold text-[#22D3EE] tabular-nums">
-                            PROYEK {proj.number}
-                          </span>
-                          <h4 className="mt-1 font-display text-sm font-bold text-[#F8FAFC]">
-                            {proj.title}
-                          </h4>
-                          <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-[#94A3B8]">
-                            {proj.description}
-                          </p>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  {/* Daily Workshop Focus Points */}
-                  {activeDay.highlights.length > 0 && (
-                    <ul className="mt-4 space-y-2 border-t border-slate-800/80 pt-4">
-                      {activeDay.highlights.map((hl) => (
-                        <li
-                          key={hl}
-                          className="flex items-start gap-2.5 text-xs text-[#CBD5E1] sm:text-sm"
-                        >
-                          <Check className="mt-0.5 h-4 w-4 shrink-0 text-[#10B981]" />
-                          <span>{hl}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              </>
-            ) : projects.length > 0 ? (
-              <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {projects.map((proj) => (
-                  <div
-                    key={`${proj.number}-${proj.title}`}
-                    className="rounded-2xl border border-slate-800/90 bg-[#0F172A]/75 p-5"
-                  >
-                    <span className="font-mono text-[11px] font-semibold text-[#22D3EE] tabular-nums">
-                      MODUL {proj.number}
-                    </span>
-                    <h3 className="mt-1.5 font-display text-base font-bold text-[#F8FAFC]">
-                      {proj.title}
-                    </h3>
-                    {proj.description && (
-                      <p className="mt-1.5 text-xs leading-relaxed text-[#94A3B8]">
-                        {proj.description}
-                      </p>
-                    )}
-                    {proj.benefit && (
-                      <p className="mt-2.5 border-t border-slate-800/80 pt-2.5 text-xs text-[#CBD5E1]">
-                        {proj.benefit}
-                      </p>
-                    )}
-                  </div>
-                ))}
+                  </>
+                )}
               </div>
-            ) : null}
 
-            {/* Expandable 8 Participant Deliverables */}
-            <AnimatePresence initial={false}>
-              {showDeliverables && (
-                <motion.div
-                  initial={{ height: 0, opacity: 0 }}
-                  animate={{ height: 'auto', opacity: 1 }}
-                  exit={{ height: 0, opacity: 0 }}
-                  transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-                  className="overflow-hidden"
-                >
-                  <div className="mt-4 rounded-2xl border border-slate-800 bg-[#0F172A]/70 p-5">
-                    <p className="font-mono text-xs font-semibold uppercase tracking-[0.14em] text-[#22D3EE]">
-                      Yang Anda Bawa Pulang Setelah 4 Hari Pelatihan
+              {/* Right: Daily Session Timetable (08.00–17.00 WIB) */}
+              <div className="rounded-2xl border border-slate-800 bg-[#0F172A]/80 p-5 sm:p-6 lg:col-span-5">
+                <div className="flex items-center justify-between gap-2 border-b border-slate-800 pb-3">
+                  <div>
+                    <p className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[#EBD077]">
+                      Jadwal Sesi Harian
                     </p>
-                    <ul className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                      {PARTICIPANT_DELIVERABLES.map((item, idx) => (
-                        <li
-                          key={item}
-                          className="flex items-start gap-2.5 rounded-xl border border-slate-800/90 bg-[#080F1D]/70 px-3.5 py-2.5 text-xs text-[#E2E8F0] sm:text-sm"
-                        >
-                          <span className="font-mono text-[11px] font-semibold text-[#22D3EE] tabular-nums">
-                            0{idx + 1}
-                          </span>
-                          <span>{item}</span>
-                        </li>
-                      ))}
-                    </ul>
+                    <h3 className="mt-0.5 font-display text-base font-bold text-[#F8FAFC]">
+                      08.00 – 17.00 WIB Setiap Hari
+                    </h3>
                   </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
+                  <Clock className="h-5 w-5 text-[#22D3EE]" />
+                </div>
+
+                <ol className="mt-3.5 space-y-2">
+                  {DAILY_SESSION_TIMETABLE.map((slot) => (
+                    <li
+                      key={slot.time}
+                      className="flex items-start justify-between gap-3 rounded-xl border border-slate-800/80 bg-[#080F1D]/80 px-3.5 py-2.5 text-xs"
+                    >
+                      <span className="shrink-0 font-mono font-semibold text-[#22D3EE] tabular-nums">
+                        {slot.time}
+                      </span>
+                      <span className="text-right font-medium text-[#E2E8F0]">{slot.title}</span>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            </div>
           </div>
         </section>
 
         {/* ===================================================================
-            07. LOKASI & FASILITAS HOTEL (1 Primary Real Photo + Swipe Carousel + Modal)
+            10. LOKASI & FASILITAS (Hotel Grand Makmur Jambi)
            =================================================================== */}
-        <section
-          id="jadwal"
-          className="border-b border-slate-800/80 bg-[#0F172A]/30 py-7 sm:py-9 lg:py-12"
-        >
+        <section className="border-b border-slate-800/80 bg-[#0F172A]/30 py-8 sm:py-10 lg:py-12">
           <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-            <div className="grid grid-cols-1 items-center gap-6 lg:grid-cols-12 lg:gap-8">
-              {/* Left Info + Countdown + Modal Trigger */}
+            <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12 lg:gap-8">
+              {/* Left: Venue, Facilities Checklist & Event Countdown */}
               <div className="lg:col-span-5">
                 <p className="font-mono text-xs font-semibold uppercase tracking-[0.14em] text-[#22D3EE]">
-                  Jadwal & Lokasi Pelatihan
+                  Lokasi &amp; Fasilitas Pelatihan
                 </p>
                 <h2 className="mt-2 font-display text-2xl font-bold tracking-tight text-[#F8FAFC] sm:text-3xl [text-wrap:balance]">
                   {activeProgram.location}
                 </h2>
                 <p className="mt-2 text-sm leading-relaxed text-[#CBD5E1]">
-                  Pelaksanaan {getProgramFormatLabel(activeProgram.format).toLowerCase()} ({activeProgram.durationLabel}) yang kondusif, eksklusif
-                  untuk maksimal {activeProgram.quota} peserta.
+                  Pelaksanaan {getProgramFormatLabel(activeProgram.format).toLowerCase()} (
+                  {activeProgram.durationLabel}) yang nyaman dan eksklusif untuk maksimal{' '}
+                  {activeProgram.quota} peserta.
                 </p>
 
-                <div className="mt-4 grid grid-cols-2 gap-2.5 text-xs">
-                  <div className="rounded-xl border border-slate-800 bg-[#0F172A] p-3.5">
-                    <p className="text-[#94A3B8]">Tanggal</p>
-                    <p className="mt-0.5 font-display text-sm font-bold text-[#F8FAFC]">
-                      {activeProgram.dateLabel}
-                    </p>
-                  </div>
-                  <div className="rounded-xl border border-slate-800 bg-[#0F172A] p-3.5">
-                    <p className="text-[#94A3B8]">Durasi &amp; Kuota</p>
-                    <p className="mt-0.5 font-display text-sm font-bold text-[#F8FAFC] tabular-nums">
-                      {activeProgram.durationLabel} · Maks. {activeProgram.quota}
-                    </p>
-                  </div>
-                </div>
+                <ul className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-1">
+                  {venueFacilities.slice(0, 6).map((fac) => (
+                    <li
+                      key={fac}
+                      className="flex items-start gap-2 text-xs text-[#E2E8F0] sm:text-[13px]"
+                    >
+                      <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#10B981]" />
+                      <span>{fac}</span>
+                    </li>
+                  ))}
+                </ul>
 
-                <div className="mt-3.5">
+                {isFlagshipProgram && (
+                  <p className="mt-3.5 rounded-xl border border-slate-800 bg-[#080F1D]/85 px-3.5 py-2.5 text-xs text-[#CBD5E1]">
+                    <strong className="text-[#EBD077]">Catatan Penginapan:</strong> Biaya pelatihan
+                    tidak termasuk penginapan. Peserta dari luar kota bebas memilih akomodasi
+                    sesuai kebutuhan.
+                  </p>
+                )}
+
+                <div className="mt-4">
                   <CountdownTimer
                     targetIso={activeProgram.startDateIso || '2026-12-28T08:00:00+07:00'}
                     nowMs={serverNowMs}
@@ -1754,13 +1671,13 @@ export function LandingPage({
                       className="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-slate-700 bg-[#0F172A] px-4 text-xs font-semibold text-[#F8FAFC] transition-colors hover:border-[#22D3EE] hover:text-[#22D3EE] sm:text-sm"
                     >
                       <Building2 className="h-4 w-4 text-[#22D3EE]" />
-                      <span>Lihat Fasilitas Lengkap &amp; Galeri Hotel</span>
+                      <span>Lihat Semua Fasilitas &amp; Galeri Hotel</span>
                     </button>
                   </div>
                 )}
               </div>
 
-              {/* Right: 1 Primary Real Hotel Photo + Swipeable Carousel */}
+              {/* Right: Real Venue Photo Carousel */}
               <div className="lg:col-span-7">
                 <div className="rounded-2xl border border-slate-800 bg-[#0F172A]/85 p-3.5 sm:p-4">
                   {activeHotelPhoto ? (
@@ -1771,8 +1688,7 @@ export function LandingPage({
                           onClick={() =>
                             setPreviewPhoto({
                               url: activeHotelPhoto.url,
-                              caption:
-                                activeHotelPhoto.caption || `Foto ${activeProgram.location}`,
+                              caption: activeHotelPhoto.caption || `Foto ${activeProgram.location}`,
                             })
                           }
                           aria-label={`Perbesar ${activeHotelPhoto.caption || activeProgram.location}`}
@@ -1822,7 +1738,6 @@ export function LandingPage({
                         </div>
                       </div>
 
-                      {/* Horizontal Swipeable Real Photo Thumbnails */}
                       {hotelGallery.length > 1 && (
                         <div className="mt-3 flex snap-x snap-mandatory gap-2 overflow-x-auto pb-1 no-scrollbar">
                           {hotelGallery.map((photo, idx) => (
@@ -1851,7 +1766,7 @@ export function LandingPage({
                     <div className="flex aspect-[16/10] flex-col items-center justify-center rounded-xl border border-dashed border-slate-700 bg-[#080F1D]/70 p-6 text-center">
                       <ImageIcon className="h-7 w-7 text-slate-600" />
                       <p className="mt-2 text-xs font-medium text-[#94A3B8]">
-                        Dokumentasi asli {activeProgram.location} dikelola langsung oleh admin SAKITA
+                        Dokumentasi lokasi {activeProgram.location} dikelola oleh admin SAKITA
                       </p>
                     </div>
                   )}
@@ -1862,12 +1777,9 @@ export function LandingPage({
         </section>
 
         {/* ===================================================================
-            08. PILIHAN PAKET PELATIHAN (Compact Cards + Collapsible Facility Details)
+            11. PRICING CARD PREMIUM (Single Card Jambi V4.0 + Multi-Event Ready)
            =================================================================== */}
-        <section
-          id="fasilitas"
-          className="border-b border-slate-800/80 bg-[#080F1D] py-7 sm:py-9 lg:py-12"
-        >
+        <section id="fasilitas" className="border-b border-slate-800/80 bg-[#080F1D] py-8 sm:py-10 lg:py-12">
           <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
             <div className="mx-auto max-w-3xl text-center">
               {hasActiveEarlyBird ? (
@@ -1876,11 +1788,11 @@ export function LandingPage({
                     {promoConfig.name || 'EARLY BIRD SPECIAL'}
                   </div>
                   <h2 className="mt-3 font-display text-2xl font-bold tracking-tight text-[#F8FAFC] sm:text-3xl lg:text-4xl [text-wrap:balance]">
-                    {promoConfig.title || 'Daftar Lebih Awal, Hemat Lebih Banyak!'}
+                    Investasi Keterampilan Masa Depan
                   </h2>
                   <p className="mt-2.5 text-sm leading-relaxed text-[#E2E8F0] sm:text-base [text-wrap:balance]">
                     {promoConfig.description ||
-                      `Nikmati harga spesial pelatihan SAKITA mulai ${formatRupiah(startingPrice)}${
+                      `Nikmati harga Early Bird ${formatRupiah(startingPrice)}${
                         promoDeadlineLabel ? ` hanya hingga ${promoDeadlineLabel}` : ''
                       }.`}
                   </p>
@@ -1893,33 +1805,21 @@ export function LandingPage({
               ) : (
                 <>
                   <p className="font-mono text-xs font-semibold uppercase tracking-[0.14em] text-[#22D3EE]">
-                    Investasi Pendidikan &amp; Pilihan Paket
+                    Biaya Pelatihan Resmi
                   </p>
                   <h2 className="mt-2 font-display text-2xl font-bold tracking-tight text-[#F8FAFC] sm:text-3xl lg:text-4xl [text-wrap:balance]">
-                    Investasi Terjangkau, Peluang Tak Terbatas.
+                    Investasi Keterampilan Masa Depan
                   </h2>
                   <p className="mt-2 text-sm leading-relaxed text-[#E2E8F0] sm:text-base [text-wrap:balance]">
-                    {isFlagshipProgram ? (
-                      <>
-                        Dengan investasi {formatRupiah(startingPrice)}, Anda dibimbing membangun 10
-                        aplikasi nyata dan membuka peluang penghasilan baru di era AI.{' '}
-                        <span className="font-semibold text-[#22D3EE]">
-                          Dua Pilihan Paket, Satu Kualitas Pembelajaran.
-                        </span>
-                      </>
-                    ) : (
-                      <>
-                        {startingPrice === 0
-                          ? 'Program pelatihan terbuka untuk mempercepat penguasaan AI praktis bersama mentor SAKITA.'
-                          : `Mulai dari ${formatRupiah(startingPrice)}, ikuti ${activeProgram.name} bersama praktisi AI SAKITA.`}
-                      </>
-                    )}
+                    {startingPrice === 0
+                      ? `Ikuti ${activeProgram.name} bersama mentor praktisi AI SAKITA.`
+                      : `Dengan investasi ${formatRupiah(startingPrice)}, kamu dibimbing langsung praktik membangun aplikasi, website, dan landing page menggunakan AI.`}
                   </p>
                 </>
               )}
             </div>
 
-            {/* Server-Synced Early Bird Countdown Bar (Auto-hidden when expired) */}
+            {/* Server-Synced Early Bird Countdown Bar */}
             {hasActiveEarlyBird && promoConfig.showCountdown && activePromo.cutoffIso && (
               <div className="mx-auto mt-5 max-w-xl">
                 <CountdownTimer
@@ -1937,21 +1837,24 @@ export function LandingPage({
               </div>
             )}
 
-            {/* Dynamic Side-by-Side Pricing Cards */}
+            {/* Single Premium Card (Jambi V4.0) or Multi-Package Grid */}
             <div
-              className={`mt-5 grid grid-cols-1 gap-4 sm:mt-6 lg:items-start lg:gap-5 ${
+              className={`mt-6 grid grid-cols-1 gap-5 ${
                 pricingSummary.packages.length === 1
-                  ? 'mx-auto max-w-xl'
+                  ? 'mx-auto max-w-2xl'
                   : pricingSummary.packages.length === 2
-                    ? 'lg:grid-cols-2'
-                    : 'lg:grid-cols-3'
+                    ? 'lg:grid-cols-2 lg:items-start'
+                    : 'lg:grid-cols-3 lg:items-start'
               }`}
             >
               {pricingSummary.packages.map((item) => {
                 const pkg = item.packageOption;
-                const isGold = pkg.accent === 'gold';
-                const isExpanded = Boolean(expandedPackages[pkg.code]);
-                const facilitiesList = pkg.confirmedFacilities || [];
+                const isSingleCard = pricingSummary.packages.length === 1;
+                const isGold = pkg.accent === 'gold' || isSingleCard;
+                const isExpanded = isSingleCard ? true : Boolean(expandedPackages[pkg.code]);
+                const facilitiesList = pkg.confirmedFacilities?.length
+                  ? pkg.confirmedFacilities
+                  : venueFacilities;
                 const showCardStrikethrough =
                   item.isPromoActive &&
                   promoConfig.showStrikethrough &&
@@ -1962,126 +1865,99 @@ export function LandingPage({
                 return (
                   <article
                     key={pkg.code}
-                    className={`flex flex-col rounded-2xl border p-5 transition-all sm:p-6 ${
+                    className={`flex flex-col rounded-2xl border p-6 transition-all sm:p-7 ${
                       isGold
-                        ? 'border-[#D4AF37]/50 bg-gradient-to-b from-[#131C31] via-[#0F172A] to-[#080F1D] shadow-[0_20px_50px_-28px_rgba(212,175,55,0.28)]'
+                        ? 'border-[#D4AF37]/50 bg-gradient-to-b from-[#131D34] via-[#0F172A] to-[#080F1D] shadow-[0_24px_60px_-28px_rgba(212,175,55,0.28)]'
                         : 'border-[#22D3EE]/40 bg-gradient-to-b from-[#0F172A] to-[#080F1D] shadow-[0_20px_50px_-28px_rgba(34,211,238,0.2)]'
                     }`}
                   >
-                    {/* Header: Package Name + Subtitle + Dynamic Savings / Highlight */}
+                    {/* Header */}
                     <div className="flex flex-wrap items-start justify-between gap-2.5">
                       <div>
                         <div className="flex flex-wrap items-center gap-2">
                           <p
                             className={`font-mono text-xs font-bold uppercase tracking-[0.14em] ${
-                              isGold ? 'text-[#D4AF37]' : 'text-[#22D3EE]'
+                              isGold ? 'text-[#EBD077]' : 'text-[#22D3EE]'
                             }`}
                           >
                             {pkg.name}
                           </p>
                           {item.isPromoActive && (
-                            <span className="rounded border border-[#D4AF37]/40 bg-[#D4AF37]/10 px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-[#EBD077]">
+                            <span className="rounded border border-[#D4AF37]/45 bg-[#D4AF37]/12 px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-[#EBD077]">
                               Early Bird
                             </span>
                           )}
                         </div>
-                        {pkg.lodgingShortLabel && (
-                          <p className="mt-1 text-sm font-semibold text-[#F8FAFC]">
-                            {pkg.lodgingShortLabel}
-                          </p>
-                        )}
+                        <p className="mt-1 text-xs font-medium text-[#CBD5E1] sm:text-sm">
+                          {activeProgram.dateLabel} · {activeProgram.durationLabel} ·{' '}
+                          {activeProgram.location}
+                        </p>
                       </div>
-                      {showCardSavings ? (
+
+                      {showCardSavings && (
                         <span className="inline-flex items-center rounded-md border border-[#10B981]/45 bg-[#10B981]/12 px-2.5 py-1 font-mono text-xs font-bold text-[#34D399] tabular-nums">
                           Hemat {formatRupiah(item.savings)}
+                          {item.savingsPercentage > 0 ? ` (${item.savingsPercentage}%)` : ''}
                         </span>
-                      ) : pkg.highlightLabel ? (
-                        <span
-                          className={`inline-flex items-center rounded-md border px-2.5 py-1 text-xs font-semibold ${
-                            isGold
-                              ? 'border-[#D4AF37]/45 bg-[#D4AF37]/12 text-[#EBD077]'
-                              : 'border-[#22D3EE]/35 bg-[#22D3EE]/10 text-[#67E8F9]'
-                          }`}
-                        >
-                          {pkg.highlightLabel}
-                        </span>
-                      ) : null}
+                      )}
                     </div>
 
-                    {/* Dynamic Price (Normal Strikethrough + Active Price) */}
-                    <div className="mt-4 border-b border-slate-800/90 pb-4">
+                    {/* Dynamic Price Display */}
+                    <div className="mt-4 border-b border-slate-800/90 pb-5">
                       {showCardStrikethrough && (
                         <div className="flex items-center gap-2 text-xs text-slate-400">
-                          <span>Harga normal</span>
+                          <span>Harga Normal</span>
                           <span className="font-mono font-semibold text-slate-400 line-through tabular-nums">
                             {formatRupiah(item.normalPrice)}
                           </span>
                         </div>
                       )}
-                      <div className="mt-0.5 flex items-baseline gap-2">
-                        <span className="font-mono text-3xl font-bold tracking-tight text-[#F8FAFC] tabular-nums sm:text-4xl">
+                      <div className="mt-1 flex items-baseline gap-2">
+                        <span
+                          className={`font-mono text-3xl font-bold tracking-tight tabular-nums sm:text-5xl ${
+                            item.isPromoActive ? 'text-[#EBD077]' : 'text-[#F8FAFC]'
+                          }`}
+                        >
                           {item.effectivePrice === 0 ? 'Gratis' : formatRupiah(item.effectivePrice)}
                         </span>
                         <span className="text-xs text-[#94A3B8]">/ peserta</span>
                       </div>
+                      {item.isPromoActive && promoDeadlineLabel && (
+                        <p className="mt-1.5 text-xs font-medium text-[#CBD5E1]">
+                          Promo berlaku hingga <strong className="text-[#EBD077]">{promoDeadlineLabel} pukul 23.59 {promoTimezoneLabel}</strong>.{' '}
+                          {promoConfig.normalPriceNotice}
+                        </p>
+                      )}
                     </div>
 
-                    {/* Concise Clarification */}
-                    {(isFlagshipProgram || pkg.lodgingDetailLabel || pkg.includesLodging) && (
-                      <p
-                        className={`mt-3.5 rounded-xl border px-3.5 py-2.5 text-xs leading-relaxed ${
-                          isGold
-                            ? 'border-[#D4AF37]/30 bg-[#D4AF37]/8 text-[#F5E6B3]'
-                            : 'border-slate-700/90 bg-[#080F1D]/80 text-[#CBD5E1]'
-                        }`}
-                      >
-                        {isFlagshipProgram ? (
-                          <>
-                            <strong className={isGold ? 'text-[#EBD077]' : 'text-[#22D3EE]'}>
-                              Penginapan:{' '}
-                            </strong>
-                            {pkg.includesLodging
-                              ? 'Termasuk fasilitas penginapan di Hotel Grand Makmur, Jambi selama pelatihan.'
-                              : 'Tidak termasuk penginapan hotel. Seluruh materi, praktik 10 aplikasi, dan kualitas pembelajaran sama penuh.'}
-                          </>
-                        ) : (
-                          pkg.lodgingDetailLabel ||
-                          (pkg.includesLodging
-                            ? 'Termasuk fasilitas penginapan sesuai ketentuan program.'
-                            : 'Akses penuh seluruh materi dan sesi praktik pelatihan.')
-                        )}
-                      </p>
-                    )}
+                    {/* Clear Lodging Notice */}
+                    <p className="mt-4 rounded-xl border border-slate-700/80 bg-[#080F1D]/85 px-3.5 py-2.5 text-xs leading-relaxed text-[#CBD5E1]">
+                      <strong className="text-[#EBD077]">Keterangan: </strong>
+                      {pkg.lodgingDetailLabel ||
+                        (pkg.includesLodging
+                          ? 'Termasuk penginapan sesuai ketentuan program.'
+                          : 'Biaya pelatihan tidak termasuk penginapan.')}
+                    </p>
 
-                    {/* Primary CTA Always Immediately Visible */}
-                    <div className="mt-4">
-                      <button
-                        type="button"
-                        disabled={isProgramClosed}
-                        onClick={() => goToRegister(undefined, pkg.code)}
-                        className={`inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl px-5 text-sm font-bold transition-all disabled:cursor-not-allowed disabled:opacity-50 ${
-                          isGold
-                            ? 'bg-gradient-to-r from-[#D4AF37] to-[#E5C55C] text-[#080F1D] hover:brightness-105'
-                            : 'bg-[#22D3EE] text-[#080F1D] hover:bg-[#22D3EE]/90'
-                        }`}
-                      >
-                        <span>
-                          {isProgramUpcoming
-                            ? 'Segera Dibuka'
-                            : isProgramClosed
-                              ? 'Pendaftaran Ditutup'
-                              : isProgramFull
-                                ? `${pkg.ctaLabel} (Daftar Tunggu)`
-                                : item.isPromoActive
-                                  ? `Amankan ${pkg.name} Early Bird`
-                                  : pkg.ctaLabel}
-                        </span>
-                        {!isProgramClosed && <ArrowRight className="h-4 w-4" />}
-                      </button>
-                    </div>
-
-                    {/* Progressive Disclosure Toggle: Lihat Rincian Fasilitas */}
-                    {(isFlagshipProgram || facilitiesList.length > 0) && (
+                    {/* Facilities List (Always visible on single-card Jambi; collapsible on multi-package events) */}
+                    {isSingleCard ? (
+                      <div className="mt-4">
+                        <p className="text-[11px] font-semibold uppercase tracking-wider text-[#94A3B8]">
+                          Fasilitas Pelatihan yang Termasuk
+                        </p>
+                        <ul className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                          {facilitiesList.map((fac) => (
+                            <li
+                              key={fac}
+                              className="flex items-start gap-2 text-xs text-[#E2E8F0] sm:text-[13px]"
+                            >
+                              <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#10B981]" />
+                              <span>{fac}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ) : (
                       <>
                         <button
                           type="button"
@@ -2098,93 +1974,83 @@ export function LandingPage({
                             }`}
                           />
                         </button>
-
                         <AnimatePresence initial={false}>
                           {isExpanded && (
                             <motion.div
                               initial={{ height: 0, opacity: 0 }}
                               animate={{ height: 'auto', opacity: 1 }}
                               exit={{ height: 0, opacity: 0 }}
-                              transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+                              transition={{ duration: 0.2 }}
                               className="overflow-hidden"
                             >
-                              <div className="mt-4 space-y-4 border-t border-slate-800/80 pt-4">
-                                {isFlagshipProgram && (
-                                  <div>
-                                    <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[#94A3B8]">
-                                      Materi &amp; Kualitas Pembelajaran (Sama di Kedua Paket)
-                                    </h3>
-                                    <ul className="mt-2.5 space-y-2">
-                                      {PACKAGE_LEARNING_BENEFITS.map((benefit) => (
-                                        <li
-                                          key={benefit}
-                                          className="flex items-start gap-2 text-xs text-[#F8FAFC] sm:text-[13px]"
-                                        >
-                                          <Check
-                                            className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${
-                                              isGold ? 'text-[#EBD077]' : 'text-[#22D3EE]'
-                                            }`}
-                                          />
-                                          <span>{benefit}</span>
-                                        </li>
-                                      ))}
-                                    </ul>
-                                  </div>
-                                )}
-
-                                {facilitiesList.length > 0 && (
-                                  <div
-                                    className={
-                                      isFlagshipProgram ? 'border-t border-slate-800/80 pt-3.5' : ''
-                                    }
+                              <ul className="mt-3 space-y-2 border-t border-slate-800/80 pt-3">
+                                {facilitiesList.map((fac) => (
+                                  <li
+                                    key={fac}
+                                    className="flex items-start gap-2 text-xs text-[#CBD5E1]"
                                   >
-                                    <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[#94A3B8]">
-                                      Fasilitas Pelatihan yang Termasuk
-                                    </h3>
-                                    <ul className="mt-2.5 space-y-2">
-                                      {facilitiesList.map((fac) => (
-                                        <li
-                                          key={fac}
-                                          className="flex items-start gap-2 text-xs text-[#CBD5E1] sm:text-[13px]"
-                                        >
-                                          <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#10B981]" />
-                                          <span>{fac}</span>
-                                        </li>
-                                      ))}
-                                    </ul>
-                                  </div>
-                                )}
-                              </div>
+                                    <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#10B981]" />
+                                    <span>{fac}</span>
+                                  </li>
+                                ))}
+                              </ul>
                             </motion.div>
                           )}
                         </AnimatePresence>
                       </>
                     )}
+
+                    {/* Primary CTA */}
+                    <div className="mt-6">
+                      <button
+                        type="button"
+                        disabled={isProgramClosed}
+                        onClick={() => goToRegister(undefined, pkg.code)}
+                        className={`inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl px-5 text-sm font-bold transition-all disabled:cursor-not-allowed disabled:opacity-50 ${
+                          isGold
+                            ? 'bg-gradient-to-r from-[#D4AF37] to-[#E5C55C] text-[#080F1D] hover:brightness-105'
+                            : 'bg-[#22D3EE] text-[#080F1D] hover:bg-[#22D3EE]/90'
+                        }`}
+                      >
+                        <span>
+                          {isSingleCard
+                            ? pricingPrimaryCtaLabel
+                            : isProgramUpcoming
+                              ? 'Segera Dibuka'
+                              : isProgramClosed
+                                ? 'Pendaftaran Ditutup'
+                                : isProgramFull
+                                  ? `${pkg.ctaLabel} (Daftar Tunggu)`
+                                  : item.isPromoActive
+                                    ? `Daftar ${pkg.name} (Promo)`
+                                    : pkg.ctaLabel}
+                        </span>
+                        {!isProgramClosed && <ArrowRight className="h-4 w-4" />}
+                      </button>
+                    </div>
                   </article>
                 );
               })}
             </div>
 
-            {/* Clear Early Bird Terms Notice (Auto-hidden when promo ends) */}
+            {/* Clear Early Bird Terms Notice */}
             {hasActiveEarlyBird && promoConfig.termsNotice && (
-              <div className="mt-4 rounded-xl border border-[#D4AF37]/30 bg-[#131C31]/80 px-4 py-3 text-center text-xs leading-relaxed text-[#F5E6B3] sm:text-[13px]">
-                <strong className="font-semibold text-[#EBD077]">Ketentuan Early Bird: </strong>
+              <div className="mx-auto mt-4 max-w-3xl rounded-xl border border-[#D4AF37]/30 bg-[#131C31]/80 px-4 py-3 text-center text-xs leading-relaxed text-[#F5E6B3] sm:text-[13px]">
+                <strong className="font-semibold text-[#EBD077]">Ketentuan Promo Early Bird: </strong>
                 {promoConfig.termsNotice}
               </div>
             )}
 
-            {/* Compact Trust, Quota & Official Registration Strip */}
+            {/* Trust, Quota & Registration Flow Strip */}
             <div className="mt-5 rounded-2xl border border-slate-800 bg-[#0F172A]/80 p-4 sm:p-5">
               <div className="flex flex-col justify-between gap-3 md:flex-row md:items-center">
                 <div>
                   <p className="font-display text-sm font-semibold text-[#F8FAFC] sm:text-base">
-                    “Jangan biarkan keterbatasan biaya menghalangi langkahmu untuk menguasai
-                    teknologi masa depan.”
+                    “Belajar. Berkarya. Menghasilkan. — Satu Keterampilan, Ribuan Kemungkinan.”
                   </p>
                   <p className="mt-1 text-xs text-[#94A3B8]">
                     Kuota terbatas <strong className="text-[#F8FAFC]">maksimal {activeProgram.quota} peserta</strong>{' '}
-                    (gabungan Paket Hemat & Premium) · Pembayaran transfer bank diverifikasi resmi
-                    admin SAKITA.
+                    · Pembayaran melalui transfer bank resmi dan diverifikasi langsung oleh admin SAKITA.
                   </p>
                 </div>
 
@@ -2233,11 +2099,11 @@ export function LandingPage({
                     <div className="mt-4 grid grid-cols-1 gap-3 border-t border-slate-800 pt-4 md:grid-cols-3">
                       <div className="rounded-xl border border-slate-800 bg-[#080F1D]/80 p-3.5">
                         <p className="font-mono text-[11px] font-semibold text-[#22D3EE]">
-                          01 · Pendaftaran Resmi
+                          01 · Isi Formulir Pendaftaran
                         </p>
                         <p className="mt-1 text-xs leading-relaxed text-[#94A3B8]">
-                          Isi formulir, pilih paket Hemat/Premium, dan dapatkan nomor registrasi
-                          serta tautan status pribadi.
+                          Lengkapi data diri dan profesimu, lalu dapatkan nomor registrasi resmi
+                          beserta tautan status pribadi.
                         </p>
                       </div>
                       <div className="rounded-xl border border-slate-800 bg-[#080F1D]/80 p-3.5">
@@ -2245,17 +2111,17 @@ export function LandingPage({
                           02 · Transfer Bank Langsung
                         </p>
                         <p className="mt-1 text-xs leading-relaxed text-[#94A3B8]">
-                          Transfer ke rekening resmi SAKITA sesuai nominal paket, lalu unggah bukti
-                          pembayaran secara aman.
+                          Transfer ke rekening resmi SAKITA sesuai nominal aktif, lalu unggah bukti
+                          pembayaran dengan aman.
                         </p>
                       </div>
                       <div className="rounded-xl border border-slate-800 bg-[#080F1D]/80 p-3.5">
                         <p className="font-mono text-[11px] font-semibold text-[#10B981]">
-                          03 · Verifikasi Admin & E-Tiket
+                          03 · Verifikasi Admin &amp; E-Tiket
                         </p>
                         <p className="mt-1 text-xs leading-relaxed text-[#94A3B8]">
                           Setelah status terverifikasi LUNAS, e-tiket kehadiran dan akses Komunitas
-                          SAKITA aktif otomatis.
+                          SAKITA terbuka otomatis.
                         </p>
                       </div>
                     </div>
@@ -2267,23 +2133,20 @@ export function LandingPage({
         </section>
 
         {/* ===================================================================
-            09. FAQ INTERAKTIF (All Closed by Default, Single-Open Accordion)
+            12. FAQ INTERAKTIF (13 V4.0 Questions)
            =================================================================== */}
-        <section
-          id="faq"
-          className="border-b border-slate-800/80 bg-[#0F172A]/25 py-7 sm:py-9 lg:py-12"
-        >
+        <section id="faq" className="border-b border-slate-800/80 bg-[#0F172A]/25 py-8 sm:py-10 lg:py-12">
           <div className="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8">
             <div className="text-center">
               <p className="font-mono text-xs font-semibold uppercase tracking-[0.14em] text-[#22D3EE]">
-                Pertanyaan Umum
+                Pertanyaan yang Sering Diajukan
               </p>
               <h2 className="mt-2 font-display text-2xl font-bold tracking-tight text-[#F8FAFC] sm:text-3xl">
-                Hal yang Sering Ditanyakan
+                FAQ Pelatihan SAKITA
               </h2>
             </div>
 
-            <div className="mt-5 divide-y divide-slate-800/90 rounded-2xl border border-slate-800 bg-[#0F172A]/70 sm:mt-6">
+            <div className="mt-5 divide-y divide-slate-800/90 rounded-2xl border border-slate-800 bg-[#0F172A]/75 sm:mt-6">
               {faqs.map((faq, idx) => {
                 const isOpen = openFaqIndex === idx;
                 return (
@@ -2300,7 +2163,7 @@ export function LandingPage({
                       <span
                         className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md border transition-colors ${
                           isOpen
-                            ? 'border-[#22D3EE]/50 bg-[#22D3EE]/10 text-[#22D3EE]'
+                            ? 'border-[#D4AF37]/60 bg-[#D4AF37]/10 text-[#EBD077]'
                             : 'border-slate-700 text-[#94A3B8]'
                         }`}
                       >
@@ -2316,7 +2179,7 @@ export function LandingPage({
                           transition={{ duration: 0.2 }}
                           className="overflow-hidden"
                         >
-                          <div className="px-5 pb-4 text-xs leading-relaxed text-[#94A3B8] sm:text-sm">
+                          <div className="px-5 pb-4 text-xs leading-relaxed text-[#CBD5E1] sm:text-sm">
                             {faq.answer}
                           </div>
                         </motion.div>
@@ -2330,22 +2193,22 @@ export function LandingPage({
         </section>
 
         {/* ===================================================================
-            10. FINAL CALL TO ACTION (Focused & High-Conversion)
+            13. FINAL CALL TO ACTION + WHATSAPP CONSULTATION
            =================================================================== */}
-        <section className="py-7 sm:py-9 lg:py-12">
+        <section className="py-8 sm:py-10 lg:py-12">
           <div className="mx-auto max-w-5xl px-4 sm:px-6 lg:px-8">
-            <div className="rounded-2xl border border-slate-800 bg-gradient-to-br from-[#0F1E3A] via-[#0F172A] to-[#080F1D] p-6 text-center sm:p-9">
-              <p className="font-mono text-xs font-semibold uppercase tracking-[0.14em] text-[#22D3EE]">
-                From Learning to Real Creation
+            <div className="rounded-2xl border border-[#D4AF37]/30 bg-gradient-to-br from-[#121D35] via-[#0F172A] to-[#080F1D] p-6 text-center sm:p-9">
+              <p className="font-mono text-xs font-semibold uppercase tracking-[0.15em] text-[#EBD077]">
+                Belajar. Berkarya. Menghasilkan.
               </p>
               <h2 className="mx-auto mt-2 max-w-3xl font-display text-2xl font-bold tracking-tight text-[#F8FAFC] sm:text-3xl [text-wrap:balance]">
-                Jangan Hanya Jadi Pengguna Teknologi. Bangun Aplikasi Sendiri dan Ciptakan Peluang
-                Baru.
+                Dari Pengguna Teknologi Menjadi Pencipta Teknologi.
               </h2>
               <p className="mx-auto mt-3 max-w-2xl text-sm leading-relaxed text-[#CBD5E1]">
-                {activeProgram.dateLabel} · {activeProgram.location} ·{' '}
-                {startingPrice === 0 ? 'Gratis' : `Mulai ${formatRupiah(startingPrice)}`} · Kuota
-                Terbatas {activeProgram.quota} Peserta.
+                {activeProgram.name} · {activeProgram.dateLabel} ({activeProgram.durationLabel}) ·{' '}
+                {activeProgram.location} ·{' '}
+                {startingPrice === 0 ? 'Gratis' : formatRupiah(startingPrice)} · Kuota Terbatas{' '}
+                {activeProgram.quota} Peserta.
               </p>
 
               <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
@@ -2359,15 +2222,7 @@ export function LandingPage({
                       : 'bg-[#22D3EE] hover:bg-[#22D3EE]/90'
                   }`}
                 >
-                  <span>
-                    {isProgramClosed
-                      ? 'Pendaftaran Ditutup'
-                      : isProgramFull
-                        ? 'Daftar Tunggu'
-                        : hasActiveEarlyBird
-                          ? promoConfig.ctaLabel || 'Amankan Harga Early Bird Sekarang'
-                          : 'Daftar Sekarang'}
-                  </span>
+                  <span>{pricingPrimaryCtaLabel}</span>
                   {!isProgramClosed && <ArrowRight className="h-4 w-4" />}
                 </button>
                 <a
@@ -2378,7 +2233,7 @@ export function LandingPage({
                   className="inline-flex h-12 items-center justify-center gap-2 rounded-xl border border-slate-700 bg-[#080F1D] px-5 text-sm font-semibold text-[#F8FAFC] transition-colors hover:border-[#10B981]/60 hover:text-[#10B981] whitespace-nowrap shrink-0"
                 >
                   <MessageCircle className="h-4 w-4 text-[#10B981]" />
-                  <span>WhatsApp {settings.whatsappNumber || '0851-2163-4560'}</span>
+                  <span>Konsultasi via WhatsApp</span>
                 </a>
               </div>
             </div>
@@ -2387,7 +2242,7 @@ export function LandingPage({
       </main>
 
       {/* =====================================================================
-          QUIET FOOTER (With Bottom Clearance for Mobile Sticky CTA Bar)
+          FOOTER
          ===================================================================== */}
       <footer className="border-t border-slate-800 bg-[#080F1D] pb-24 pt-8 lg:pb-10">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
@@ -2398,8 +2253,11 @@ export function LandingPage({
                 brandName="SEKOLAH AI KITA (SAKITA)"
                 variant="dark"
               />
-              <p className="mt-2 text-xs text-[#94A3B8]">
-                {settings.tagline || 'Belajar AI, Berkarya untuk Masa Depan.'} · WhatsApp Resmi:{' '}
+              <p className="mt-2 text-xs text-[#EBD077]">
+                Belajar. Berkarya. Menghasilkan. · Dari Pengguna Teknologi Menjadi Pencipta Teknologi.
+              </p>
+              <p className="mt-1 text-xs text-[#94A3B8]">
+                WhatsApp Resmi:{' '}
                 <a
                   href={waLink}
                   target="_blank"
@@ -2413,11 +2271,14 @@ export function LandingPage({
             </div>
 
             <div className="flex flex-wrap gap-x-6 gap-y-2 text-xs text-[#94A3B8] sm:text-sm">
+              <a href="#materi" className="transition-colors hover:text-[#F8FAFC]">
+                Kurikulum
+              </a>
               <a href="#demo-aplikasi" className="transition-colors hover:text-[#F8FAFC]">
                 Demo Aplikasi
               </a>
               <a href="#fasilitas" className="transition-colors hover:text-[#F8FAFC]">
-                Paket Pelatihan
+                Biaya Pelatihan
               </a>
               <button
                 type="button"
@@ -2431,7 +2292,7 @@ export function LandingPage({
                 onClick={() => setLegalDialog('terms')}
                 className="transition-colors hover:text-[#F8FAFC]"
               >
-                Syarat & Ketentuan
+                Syarat &amp; Ketentuan
               </button>
               <button
                 type="button"
@@ -2444,25 +2305,25 @@ export function LandingPage({
           </div>
 
           <div className="mt-6 border-t border-slate-800/80 pt-5 text-xs text-slate-500">
-            © {new Date().getFullYear()} Sekolah AI Kita (SAKITA). Seluruh hak cipta dilindungi.
+            © {new Date().getFullYear()} SEKOLAH AI KITA (SAKITA). Seluruh hak cipta dilindungi.
           </div>
         </div>
       </footer>
 
-      {/* Desktop-Only Subtle Floating WhatsApp Button */}
+      {/* Desktop Subtle Floating WhatsApp Button */}
       <a
         href={waLink}
         target="_blank"
         rel="noopener noreferrer"
         onClick={() => handleTrackWhatsappClick('floating_desktop_wa')}
-        aria-label="Hubungi Admin SAKITA melalui WhatsApp"
+        aria-label="Konsultasi via WhatsApp Admin SAKITA"
         className="no-print fixed bottom-5 left-5 z-30 hidden h-10 items-center gap-2 rounded-full border border-[#10B981]/40 bg-[#0F172A]/95 px-4 text-xs font-semibold text-[#F8FAFC] shadow-lg backdrop-blur-md transition-colors hover:border-[#10B981] hover:text-[#10B981] lg:inline-flex"
       >
         <MessageCircle className="h-4 w-4 text-[#10B981]" />
-        <span>Tanya Admin</span>
+        <span>Konsultasi via WhatsApp</span>
       </a>
 
-      {/* Mobile Sticky Bottom CTA Bar — Compact, Auto-Hidden Whenever Any Modal/Drawer Opens */}
+      {/* Mobile Sticky Bottom CTA Bar */}
       {!isAnyModalOpen && (
         <div
           role="region"
@@ -2472,10 +2333,10 @@ export function LandingPage({
           <div className="mx-auto flex max-w-lg items-center justify-between gap-2.5">
             <div className="min-w-0">
               <p className="text-[10px] font-medium uppercase tracking-wider text-[#94A3B8]">
-                {hasActiveEarlyBird ? 'Early Bird Mulai' : 'Investasi Mulai'}
+                {hasActiveEarlyBird ? 'Early Bird' : 'Biaya Pelatihan'}
               </p>
               <div className="flex items-baseline gap-1.5">
-                <p className="font-mono text-sm font-bold text-[#F8FAFC] tabular-nums">
+                <p className="font-mono text-sm font-bold text-[#EBD077] tabular-nums">
                   {startingPrice === 0 ? 'Gratis' : formatRupiah(startingPrice)}
                 </p>
                 {hasActiveEarlyBird &&
@@ -2494,7 +2355,7 @@ export function LandingPage({
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={() => handleTrackWhatsappClick('mobile_sticky_wa')}
-                aria-label="Tanya Admin via WhatsApp"
+                aria-label="Konsultasi via WhatsApp"
                 className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[#10B981]/45 bg-[#0F172A] text-[#10B981]"
               >
                 <MessageCircle className="h-4 w-4" />
@@ -2515,7 +2376,7 @@ export function LandingPage({
                     : isProgramFull
                       ? 'Daftar Tunggu'
                       : hasActiveEarlyBird
-                        ? 'Amankan Early Bird'
+                        ? 'Amankan Harga Promo'
                         : 'Daftar Sekarang'}
                 </span>
                 {!isProgramClosed && <ArrowRight className="h-3.5 w-3.5" />}
@@ -2525,7 +2386,7 @@ export function LandingPage({
         </div>
       )}
 
-      {/* Facilities & Full Real Hotel Gallery Modal */}
+      {/* Facilities & Venue Gallery Modal */}
       {facilitiesModalOpen && (
         <div
           role="dialog"
@@ -2541,7 +2402,7 @@ export function LandingPage({
             <div className="flex items-center justify-between gap-4 border-b border-slate-800 bg-[#080F1D] px-5 py-4">
               <div>
                 <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-[#22D3EE]">
-                  Lokasi & Fasilitas Resmi
+                  Lokasi &amp; Fasilitas Resmi
                 </p>
                 <h3
                   id="facilities-modal-title"
@@ -2562,42 +2423,23 @@ export function LandingPage({
             </div>
 
             <div className="overflow-y-auto p-5 sm:p-6">
-              <div
-                className={`grid grid-cols-1 gap-3 ${
-                  programPackages.length > 1 ? 'sm:grid-cols-2' : ''
-                }`}
-              >
-                {programPackages.map((pkg) => {
-                  const isGold = pkg.accent === 'gold';
-                  return (
-                    <div
-                      key={pkg.code}
-                      className={`rounded-xl border bg-[#080F1D]/80 p-4 ${
-                        isGold ? 'border-[#D4AF37]/30' : 'border-slate-800'
-                      }`}
-                    >
-                      <p
-                        className={`font-mono text-[11px] font-semibold ${
-                          isGold ? 'text-[#EBD077]' : 'text-[#22D3EE]'
-                        }`}
-                      >
-                        {pkg.name} ({pkg.price === 0 ? 'Gratis' : formatRupiah(pkg.price)})
-                      </p>
-                      <ul className="mt-2.5 space-y-1.5 text-xs text-[#CBD5E1]">
-                        {(pkg.confirmedFacilities || []).map((fac) => (
-                          <li key={fac} className="flex items-start gap-2">
-                            <Check
-                              className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${
-                                isGold ? 'text-[#EBD077]' : 'text-[#10B981]'
-                              }`}
-                            />
-                            <span>{fac}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  );
-                })}
+              <div className="rounded-xl border border-[#D4AF37]/30 bg-[#080F1D]/80 p-4">
+                <p className="font-mono text-[11px] font-semibold text-[#EBD077]">
+                  Fasilitas {activeProgram.name}
+                </p>
+                <ul className="mt-3 grid grid-cols-1 gap-2 text-xs text-[#CBD5E1] sm:grid-cols-2">
+                  {venueFacilities.map((fac) => (
+                    <li key={fac} className="flex items-start gap-2">
+                      <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#10B981]" />
+                      <span>{fac}</span>
+                    </li>
+                  ))}
+                </ul>
+                {isFlagshipProgram && (
+                  <p className="mt-3 border-t border-slate-800 pt-2.5 text-[11px] text-[#94A3B8]">
+                    Biaya pelatihan tidak termasuk penginapan.
+                  </p>
+                )}
               </div>
 
               {hotelGallery.length > 0 && (
@@ -2645,7 +2487,7 @@ export function LandingPage({
       {/* Legal Modals */}
       <LegalModal
         open={legalDialog === 'privacy'}
-        title="Kebijakan Privasi — Sekolah AI Kita (SAKITA)"
+        title="Kebijakan Privasi — SEKOLAH AI KITA (SAKITA)"
         content={settings.privacyPolicy}
         onClose={() => setLegalDialog(null)}
       />
@@ -2656,7 +2498,7 @@ export function LandingPage({
         onClose={() => setLegalDialog(null)}
       />
 
-      {/* Hotel Photo Lightbox */}
+      {/* Photo Lightbox */}
       {previewPhoto && (
         <div
           role="dialog"

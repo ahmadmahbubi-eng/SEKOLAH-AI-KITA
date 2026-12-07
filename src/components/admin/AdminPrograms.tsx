@@ -131,9 +131,9 @@ function createEmptyProgram(): Program {
     description: '',
     dateLabel: '',
     startDateIso: `${year}-12-28T08:00:00+07:00`,
-    endDateIso: `${year}-12-31T17:00:00+07:00`,
-    durationLabel: '2 Hari Praktik Intensif',
-    location: 'Hotel Grand Makmur, Jambi',
+    endDateIso: `${year}-12-30T17:00:00+07:00`,
+    durationLabel: '3 Hari · 08.00–17.00 WIB',
+    location: 'Hotel Grand Makmur Jambi',
     price: 1500000,
     quota: 30,
     confirmedCount: 0,
@@ -304,7 +304,7 @@ export function AdminPrograms({
             typeof pkg.normalPrice === 'number'
               ? pkg.normalPrice
               : program.id === DEFAULT_PROGRAM.id
-                ? 3500000
+                ? 2500000
                 : pkg.price;
           const promoPrice =
             typeof pkg.promoPrice === 'number' ? pkg.promoPrice : pkg.price;
@@ -426,7 +426,7 @@ export function AdminPrograms({
         confirmedFacilities: [...pkg.confirmedFacilities],
       })),
     );
-    toast('success', 'Template Paket Hemat & Premium SAKITA dimuat.');
+    toast('success', 'Template Paket SAKITA Intensive dimuat.');
   };
 
   const handleUpdatePackage = <K extends keyof TrainingPackageOption>(
@@ -1538,7 +1538,7 @@ export function AdminPrograms({
                           type="text"
                           value={promoCfg.normalPriceNotice}
                           onChange={(e) => updatePromoField('normalPriceNotice', e.target.value)}
-                          placeholder="Harga normal Rp3.500.000 berlaku mulai 7 Desember 2026."
+                          placeholder="Harga normal Rp2.500.000 berlaku mulai 18 Desember 2026."
                           className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
                         />
                       </div>
@@ -1550,7 +1550,7 @@ export function AdminPrograms({
                           type="text"
                           value={promoCfg.ctaLabel}
                           onChange={(e) => updatePromoField('ctaLabel', e.target.value)}
-                          placeholder="Amankan Harga Early Bird Sekarang"
+                          placeholder="Daftar & Amankan Harga Promo"
                           className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
                         />
                       </div>
@@ -1562,7 +1562,7 @@ export function AdminPrograms({
                           rows={2}
                           value={promoCfg.description}
                           onChange={(e) => updatePromoField('description', e.target.value)}
-                          placeholder="Nikmati harga spesial pelatihan SAKITA mulai Rp1.950.000 hanya hingga 6 Desember 2026."
+                          placeholder="Nikmati harga Early Bird Rp1.950.000 hanya hingga 17 Desember 2026."
                           className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
                         />
                       </div>
@@ -1637,7 +1637,7 @@ export function AdminPrograms({
                             className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-100"
                           >
                             <Package className="h-3.5 w-3.5" />
-                            <span>Muat Paket Hemat &amp; Premium SAKITA</span>
+                            <span>Muat Paket SAKITA Intensive</span>
                           </button>
                           <button
                             type="button"
@@ -1655,7 +1655,7 @@ export function AdminPrograms({
                   {(editing.program.packages || []).length === 0 ? (
                     <div className="rounded-xl border border-dashed border-slate-300 p-6 text-center text-xs text-slate-500">
                       {editing.program.id === DEFAULT_PROGRAM.id
-                        ? 'Bootcamp utama otomatis menggunakan Paket Hemat & Paket Premium dengan harga Normal Rp3.500.000. Klik "Muat Paket Hemat & Premium SAKITA" untuk menyesuaikan per paket.'
+                        ? 'Bootcamp utama otomatis menggunakan paket tunggal SAKITA INTENSIVE AI BOOTCAMP (Early Bird Rp1.950.000 · Normal Rp2.500.000). Klik "Muat Paket SAKITA Intensive" untuk menyesuaikan.'
                         : 'Belum ada paket khusus. Event ini otomatis tampil dengan 1 Paket Reguler memakai Harga Dasar di atas.'}
                     </div>
                   ) : (
@@ -1706,7 +1706,7 @@ export function AdminPrograms({
                                 type="text"
                                 value={pkg.name}
                                 onChange={(e) => handleUpdatePackage(idx, 'name', e.target.value)}
-                                placeholder="Contoh: Paket Hemat / Premium"
+                                placeholder="Contoh: SAKITA INTENSIVE AI BOOTCAMP"
                                 className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold"
                               />
                             </div>
@@ -1720,7 +1720,7 @@ export function AdminPrograms({
                                 onChange={(e) =>
                                   handleUpdatePackage(idx, 'code', slugifyPackageCode(e.target.value))
                                 }
-                                placeholder="paket_hemat"
+                                placeholder="sakita_intensive"
                                 className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs"
                               />
                             </div>

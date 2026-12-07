@@ -27,7 +27,9 @@ import {
   getProgramPackages,
   getProgramStartingPrice,
   getTrainingPackageByCode,
+  INFO_SOURCE_OPTIONS,
   PACKAGE_LEARNING_BENEFITS,
+  PROFESSION_OPTIONS,
   TRAINING_PACKAGE_LIST,
 } from '../lib/defaults';
 import {
@@ -78,16 +80,15 @@ interface BiodataForm {
   gender: 'Laki-laki' | 'Perempuan';
   whatsapp: string;
   email: string;
-  institution: string;
-  position: string;
   city: string;
-  province: string;
-  aiExperience: string;
-  expectations: string;
+  profession: string;
+  institution: string;
+  trainingGoal: string;
+  infoSource: string;
 }
 
 const STEPS = [
-  { num: 1, label: 'Biodata Peserta' },
+  { num: 1, label: 'Data Peserta' },
   { num: 2, label: 'Konfirmasi Data' },
   { num: 3, label: 'Pembayaran' },
   { num: 4, label: 'Unggah Bukti' },
@@ -98,12 +99,11 @@ const INITIAL_BIODATA: BiodataForm = {
   gender: 'Laki-laki',
   whatsapp: '',
   email: '',
-  institution: '',
-  position: '',
   city: '',
-  province: '',
-  aiExperience: '',
-  expectations: '',
+  profession: '',
+  institution: '',
+  trainingGoal: '',
+  infoSource: '',
 };
 
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
@@ -330,7 +330,7 @@ export function RegisterPage({
     } else {
       setPackageError('');
     }
-    if (biodata.fullName.trim().length < 2) errors.fullName = 'Nama lengkap beserta gelar wajib diisi.';
+    if (biodata.fullName.trim().length < 2) errors.fullName = 'Nama lengkap wajib diisi.';
     const normalizedWa = normalizeWhatsappID(biodata.whatsapp);
     if (!/^62[0-9]{8,15}$/.test(normalizedWa)) {
       errors.whatsapp = 'Masukkan nomor WhatsApp Indonesia yang aktif (contoh: 085121634560).';
@@ -338,10 +338,8 @@ export function RegisterPage({
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(biodata.email.trim())) {
       errors.email = 'Masukkan alamat email aktif yang valid.';
     }
-    if (biodata.institution.trim().length < 2) errors.institution = 'Nama sekolah/pesantren/lembaga wajib diisi.';
-    if (biodata.position.trim().length < 2) errors.position = 'Jabatan di lembaga wajib diisi.';
-    if (biodata.city.trim().length < 2) errors.city = 'Kabupaten/kota wajib diisi.';
-    if (biodata.province.trim().length < 2) errors.province = 'Provinsi wajib diisi.';
+    if (biodata.city.trim().length < 2) errors.city = 'Kota / Kabupaten wajib diisi.';
+    if (!biodata.profession.trim()) errors.profession = 'Pilih profesi kamu terlebih dahulu.';
 
     setFieldErrors(errors);
     return Boolean(selectedPackage) && Object.keys(errors).length === 0;
@@ -351,9 +349,9 @@ export function RegisterPage({
     if (!validateStep1()) {
       toast(
         'error',
-        'Periksa kembali pilihan paket & biodata Anda',
+        'Periksa kembali data pendaftaranmu',
         !selectedPackage
-          ? 'Pilih salah satu paket pelatihan terlebih dahulu.'
+          ? 'Pilih paket pelatihan terlebih dahulu.'
           : 'Beberapa kolom wajib belum diisi dengan benar.',
       );
       return;
@@ -383,7 +381,19 @@ export function RegisterPage({
       const { registration, ticket, isWaitlist } = await createRegistrationTransaction({
         programId: activeProgram.id,
         packageCode: selectedPackage.code,
-        ...biodata,
+        fullName: biodata.fullName.trim(),
+        gender: biodata.gender,
+        whatsapp: biodata.whatsapp.trim(),
+        email: biodata.email.trim(),
+        city: biodata.city.trim(),
+        province: '',
+        profession: biodata.profession.trim(),
+        position: biodata.profession.trim(),
+        institution: biodata.institution.trim(),
+        trainingGoal: biodata.trainingGoal.trim(),
+        expectations: biodata.trainingGoal.trim(),
+        infoSource: biodata.infoSource.trim(),
+        aiExperience: '',
         joinWaitlistIfFull: isFull,
       });
 
@@ -509,7 +519,7 @@ export function RegisterPage({
         fullName: createdTicket.fullName,
         email: createdEmail || biodata.email || 'peserta@sakita.id',
         institution: createdTicket.institution,
-        position: createdPosition || biodata.position || '-',
+        position: createdPosition || biodata.profession || '-',
         amount: createdTicket.amount,
         senderName,
         senderBank,
@@ -563,7 +573,7 @@ export function RegisterPage({
             Pendaftaran Peserta Pelatihan SAKITA
           </h1>
           <p className="mt-2 text-sm text-[#94A3B8]">
-            Lengkapi langkah pendaftaran berikut untuk mengamankan kursi pelatihan lembaga Anda.
+            Terbuka untuk semua kalangan dan profesi. Lengkapi langkah pendaftaran berikut untuk mengamankan kursimu.
           </p>
         </div>
 
@@ -733,203 +743,207 @@ export function RegisterPage({
                   </div>
                 )}
 
-                {/* Mandatory Package Selection */}
-                <div className="rounded-xl border border-slate-800 bg-[#080F1D]/70 p-4 sm:p-5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <label className="block text-sm font-semibold text-[#F8FAFC]">
-                        Pilih Paket Pelatihan <span className="text-rose-400">*</span>
-                      </label>
-                      <p className="mt-0.5 text-xs text-[#94A3B8]">
-                        {isFlagshipProgram
-                          ? 'Materi 4 hari intensif dan 10 proyek aplikasi sama di kedua paket. Perbedaan hanya pada fasilitas penginapan hotel.'
-                          : `Pilih paket keikutsertaan untuk ${activeProgram.name}.`}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div
-                    className={`mt-4 grid grid-cols-1 gap-3.5 ${
-                      programPackages.length > 1 ? 'sm:grid-cols-2' : ''
-                    }`}
-                    role="radiogroup"
-                    aria-label="Pilihan Paket Pelatihan"
-                  >
-                    {pricingSummary.packages.map((item) => {
-                      const pkg = item.packageOption;
-                      const isSelected = selectedPackageCode === pkg.code;
-                      const isGold = pkg.accent === 'gold';
-                      const showStrike =
-                        item.isPromoActive &&
-                        promoConfig.showStrikethrough &&
-                        item.normalPrice > item.effectivePrice;
-                      const showSave =
-                        item.isPromoActive && promoConfig.showSavings && item.savings > 0;
-                      return (
-                        <button
-                          key={pkg.code}
-                          type="button"
-                          role="radio"
-                          aria-checked={isSelected}
-                          onClick={() => handleSelectPackage(pkg.code)}
-                          className={`flex flex-col justify-between rounded-xl border p-4 text-left transition-all ${
-                            isSelected
-                              ? isGold
-                                ? 'border-[#D4AF37] bg-[#D4AF37]/12 shadow-[0_0_0_1px_rgba(212,175,55,0.45)]'
-                                : 'border-[#22D3EE] bg-[#22D3EE]/10 shadow-[0_0_0_1px_rgba(34,211,238,0.4)]'
-                              : 'border-slate-700/90 bg-[#0F172A]/80 hover:border-slate-500'
-                          }`}
-                        >
+                {/* Single-Package Event & Pricing Summary OR Multi-Package Selector */}
+                {programPackages.length === 1 && pricingSummary.packages[0] ? (
+                  (() => {
+                    const item = pricingSummary.packages[0];
+                    const pkg = item.packageOption;
+                    const showStrike =
+                      item.isPromoActive &&
+                      promoConfig.showStrikethrough &&
+                      item.normalPrice > item.effectivePrice;
+                    const showSave =
+                      item.isPromoActive && promoConfig.showSavings && item.savings > 0;
+                    return (
+                      <div className="rounded-xl border border-[#D4AF37]/40 bg-gradient-to-br from-[#121D34] to-[#080F1D] p-4 sm:p-5">
+                        <div className="flex flex-wrap items-start justify-between gap-3">
                           <div>
-                            <div className="flex items-start justify-between gap-2">
-                              <div>
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                  <p className="font-display text-base font-bold text-[#F8FAFC]">
-                                    {pkg.name}
-                                  </p>
-                                  {item.isPromoActive && (
-                                    <span className="rounded border border-[#D4AF37]/40 bg-[#D4AF37]/12 px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase tracking-wider text-[#EBD077]">
-                                      Early Bird
-                                    </span>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-[#EBD077]">
+                                {pkg.name}
+                              </span>
+                              {item.isPromoActive && (
+                                <span className="rounded border border-[#D4AF37]/45 bg-[#D4AF37]/12 px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-[#EBD077]">
+                                  Early Bird Special
+                                </span>
+                              )}
+                            </div>
+                            <p className="mt-1 text-xs text-[#CBD5E1]">
+                              {activeProgram.dateLabel} · {activeProgram.durationLabel} ·{' '}
+                              {activeProgram.location}
+                            </p>
+                          </div>
+
+                          <div className="text-left sm:text-right">
+                            {showStrike && (
+                              <p className="font-mono text-xs text-slate-400 line-through tabular-nums">
+                                {formatRupiah(item.normalPrice)}
+                              </p>
+                            )}
+                            <p className="font-mono text-xl font-bold text-[#EBD077] tabular-nums">
+                              {item.effectivePrice === 0
+                                ? 'Gratis'
+                                : formatRupiah(item.effectivePrice)}
+                            </p>
+                            {showSave && (
+                              <p className="font-mono text-[11px] font-semibold text-[#34D399] tabular-nums">
+                                Hemat {formatRupiah(item.savings)}
+                                {item.savingsPercentage > 0 ? ` (${item.savingsPercentage}%)` : ''}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+
+                        <p className="mt-3 rounded-lg border border-slate-800 bg-[#080F1D]/80 px-3 py-2 text-xs text-[#CBD5E1]">
+                          {pkg.lodgingDetailLabel || 'Biaya pelatihan tidak termasuk penginapan.'}
+                        </p>
+
+                        {hasActiveEarlyBird && promoConfig.termsNotice && (
+                          <p className="mt-2.5 rounded-lg border border-[#D4AF37]/30 bg-[#D4AF37]/8 px-3 py-2 text-[11px] leading-relaxed text-[#F5E6B3]">
+                            <strong className="text-[#EBD077]">Ketentuan Early Bird: </strong>
+                            {promoConfig.termsNotice}
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })()
+                ) : (
+                  <div className="rounded-xl border border-slate-800 bg-[#080F1D]/70 p-4 sm:p-5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <label className="block text-sm font-semibold text-[#F8FAFC]">
+                          Pilih Paket Pelatihan <span className="text-rose-400">*</span>
+                        </label>
+                        <p className="mt-0.5 text-xs text-[#94A3B8]">
+                          Pilih paket keikutsertaan untuk {activeProgram.name}.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div
+                      className="mt-4 grid grid-cols-1 gap-3.5 sm:grid-cols-2"
+                      role="radiogroup"
+                      aria-label="Pilihan Paket Pelatihan"
+                    >
+                      {pricingSummary.packages.map((item) => {
+                        const pkg = item.packageOption;
+                        const isSelected = selectedPackageCode === pkg.code;
+                        const isGold = pkg.accent === 'gold';
+                        const showStrike =
+                          item.isPromoActive &&
+                          promoConfig.showStrikethrough &&
+                          item.normalPrice > item.effectivePrice;
+                        const showSave =
+                          item.isPromoActive && promoConfig.showSavings && item.savings > 0;
+                        return (
+                          <button
+                            key={pkg.code}
+                            type="button"
+                            role="radio"
+                            aria-checked={isSelected}
+                            onClick={() => handleSelectPackage(pkg.code)}
+                            className={`flex flex-col justify-between rounded-xl border p-4 text-left transition-all ${
+                              isSelected
+                                ? isGold
+                                  ? 'border-[#D4AF37] bg-[#D4AF37]/12 shadow-[0_0_0_1px_rgba(212,175,55,0.45)]'
+                                  : 'border-[#22D3EE] bg-[#22D3EE]/10 shadow-[0_0_0_1px_rgba(34,211,238,0.4)]'
+                                : 'border-slate-700/90 bg-[#0F172A]/80 hover:border-slate-500'
+                            }`}
+                          >
+                            <div>
+                              <div className="flex items-start justify-between gap-2">
+                                <div>
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <p className="font-display text-base font-bold text-[#F8FAFC]">
+                                      {pkg.name}
+                                    </p>
+                                    {item.isPromoActive && (
+                                      <span className="rounded border border-[#D4AF37]/40 bg-[#D4AF37]/12 px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase tracking-wider text-[#EBD077]">
+                                        Early Bird
+                                      </span>
+                                    )}
+                                  </div>
+                                  {pkg.lodgingShortLabel && (
+                                    <p className="mt-0.5 text-xs text-[#94A3B8]">
+                                      {pkg.lodgingShortLabel}
+                                    </p>
                                   )}
                                 </div>
-                                {pkg.lodgingShortLabel && (
-                                  <p className="mt-0.5 text-xs text-[#94A3B8]">
-                                    {pkg.lodgingShortLabel}
+                                <span
+                                  className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ${
+                                    isSelected
+                                      ? isGold
+                                        ? 'border-[#D4AF37] bg-[#D4AF37] text-[#080F1D]'
+                                        : 'border-[#22D3EE] bg-[#22D3EE] text-[#080F1D]'
+                                      : 'border-slate-600 bg-[#080F1D]'
+                                  }`}
+                                >
+                                  {isSelected && <Check className="h-3 w-3 stroke-[3]" />}
+                                </span>
+                              </div>
+
+                              <div className="mt-3">
+                                {showStrike && (
+                                  <p className="font-mono text-xs text-slate-400 line-through tabular-nums">
+                                    {formatRupiah(item.normalPrice)}
                                   </p>
                                 )}
-                              </div>
-                              <span
-                                className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ${
-                                  isSelected
-                                    ? isGold
-                                      ? 'border-[#D4AF37] bg-[#D4AF37] text-[#080F1D]'
-                                      : 'border-[#22D3EE] bg-[#22D3EE] text-[#080F1D]'
-                                    : 'border-slate-600 bg-[#080F1D]'
-                                }`}
-                              >
-                                {isSelected && <Check className="h-3 w-3 stroke-[3]" />}
-                              </span>
-                            </div>
-
-                            <div className="mt-3">
-                              {showStrike && (
-                                <p className="font-mono text-xs text-slate-400 line-through tabular-nums">
-                                  {formatRupiah(item.normalPrice)}
+                                <p
+                                  className={`font-mono text-xl font-bold tabular-nums ${
+                                    isGold ? 'text-[#EBD077]' : 'text-[#22D3EE]'
+                                  }`}
+                                >
+                                  {item.effectivePrice === 0
+                                    ? 'Gratis'
+                                    : formatRupiah(item.effectivePrice)}
                                 </p>
-                              )}
-                              <p
-                                className={`font-mono text-xl font-bold tabular-nums ${
-                                  isGold ? 'text-[#EBD077]' : 'text-[#22D3EE]'
-                                }`}
-                              >
-                                {item.effectivePrice === 0
-                                  ? 'Gratis'
-                                  : formatRupiah(item.effectivePrice)}
-                              </p>
+                              </div>
                             </div>
-                          </div>
 
-                          <div className="mt-3 flex items-center justify-between gap-2 border-t border-slate-800/80 pt-2.5 text-[11px]">
-                            <span
-                              className={
-                                showSave
-                                  ? 'font-mono font-bold text-[#34D399] tabular-nums'
-                                  : isGold
-                                    ? 'font-semibold text-[#EBD077]'
-                                    : 'font-semibold text-[#34D399]'
-                              }
-                            >
-                              {showSave
-                                ? `Hemat ${formatRupiah(item.savings)}`
-                                : pkg.highlightLabel || 'Akses Penuh'}
-                            </span>
-                            {(isFlagshipProgram || pkg.includesLodging) && (
-                              <span className="text-[#94A3B8]">
-                                {pkg.includesLodging ? 'Termasuk Penginapan' : 'Tanpa Penginapan'}
+                            <div className="mt-3 flex items-center justify-between gap-2 border-t border-slate-800/80 pt-2.5 text-[11px]">
+                              <span
+                                className={
+                                  showSave
+                                    ? 'font-mono font-bold text-[#34D399] tabular-nums'
+                                    : isGold
+                                      ? 'font-semibold text-[#EBD077]'
+                                      : 'font-semibold text-[#34D399]'
+                                }
+                              >
+                                {showSave
+                                  ? `Hemat ${formatRupiah(item.savings)}`
+                                  : pkg.highlightLabel || 'Akses Penuh'}
                               </span>
-                            )}
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  {hasActiveEarlyBird && promoConfig.termsNotice && (
-                    <p className="mt-3 rounded-lg border border-[#D4AF37]/30 bg-[#D4AF37]/8 px-3 py-2 text-[11px] leading-relaxed text-[#F5E6B3]">
-                      <strong className="text-[#EBD077]">Ketentuan Early Bird: </strong>
-                      {promoConfig.termsNotice}
-                    </p>
-                  )}
-
-                  {packageError && (
-                    <p className="mt-2.5 text-xs font-medium text-rose-400">{packageError}</p>
-                  )}
-
-                  {/* Live Package Summary Box */}
-                  {selectedPackage && selectedResolvedPricing && (
-                    <div className="mt-4 grid grid-cols-1 gap-3 rounded-xl border border-slate-800 bg-[#0F172A] p-4 text-xs sm:grid-cols-2">
-                      <div>
-                        <span className="text-[#94A3B8]">Nama Paket:</span>
-                        <p className="mt-0.5 font-semibold text-[#F8FAFC]">
-                          {selectedPackage.name}
-                          {selectedResolvedPricing.isPromoActive ? ' (Early Bird)' : ''}
-                        </p>
-                      </div>
-                      <div>
-                        <span className="text-[#94A3B8]">Keterangan Paket:</span>
-                        <p className="mt-0.5 font-medium text-[#E2E8F0]">
-                          {selectedPackage.lodgingShortLabel || selectedPackage.lodgingDetailLabel || 'Sesuai ketentuan program'}
-                        </p>
-                      </div>
-                      <div>
-                        <span className="text-[#94A3B8]">
-                          {selectedResolvedPricing.isPromoActive
-                            ? 'Harga Normal vs Early Bird:'
-                            : 'Total Biaya Pelatihan:'}
-                        </span>
-                        <p className="mt-0.5 font-mono font-bold text-[#F8FAFC] tabular-nums">
-                          {selectedResolvedPricing.isPromoActive &&
-                            selectedResolvedPricing.normalPrice >
-                              selectedResolvedPricing.effectivePrice && (
-                              <span className="mr-2 text-slate-400 line-through">
-                                {formatRupiah(selectedResolvedPricing.normalPrice)}
-                              </span>
-                            )}
-                          {selectedResolvedPricing.effectivePrice === 0
-                            ? 'Gratis'
-                            : formatRupiah(selectedResolvedPricing.effectivePrice)}
-                        </p>
-                      </div>
-                      <div>
-                        <span className="text-[#94A3B8]">Nominal Pembayaran:</span>
-                        <p className="mt-0.5 font-mono font-bold text-[#22D3EE] tabular-nums">
-                          {selectedResolvedPricing.effectivePrice === 0
-                            ? 'Gratis'
-                            : formatRupiah(selectedResolvedPricing.effectivePrice)}
-                          {selectedResolvedPricing.isPromoActive &&
-                            selectedResolvedPricing.savings > 0 && (
-                              <span className="ml-2 text-[11px] font-semibold text-[#34D399]">
-                                (Hemat {formatRupiah(selectedResolvedPricing.savings)})
-                              </span>
-                            )}
-                        </p>
-                      </div>
+                            </div>
+                          </button>
+                        );
+                      })}
                     </div>
-                  )}
-                </div>
+
+                    {hasActiveEarlyBird && promoConfig.termsNotice && (
+                      <p className="mt-3 rounded-lg border border-[#D4AF37]/30 bg-[#D4AF37]/8 px-3 py-2 text-[11px] leading-relaxed text-[#F5E6B3]">
+                        <strong className="text-[#EBD077]">Ketentuan Early Bird: </strong>
+                        {promoConfig.termsNotice}
+                      </p>
+                    )}
+
+                    {packageError && (
+                      <p className="mt-2.5 text-xs font-medium text-rose-400">{packageError}</p>
+                    )}
+                  </div>
+                )}
 
                 <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
                   <div className="sm:col-span-2">
                     <label htmlFor="fullName" className="block text-xs font-medium text-[#F8FAFC]">
-                      Nama Lengkap beserta Gelar <span className="text-rose-400">*</span>
+                      Nama Lengkap <span className="text-rose-400">*</span>
                     </label>
                     <input
                       id="fullName"
                       type="text"
                       value={biodata.fullName}
                       onChange={(e) => setBiodata({ ...biodata, fullName: e.target.value })}
-                      placeholder="Contoh: Dr. H. Ahmad Fauzan, M.Pd."
+                      placeholder="Masukkan nama lengkap untuk sertifikat"
                       className="mt-1.5 w-full rounded-xl border border-slate-700 bg-[#080F1D] px-4 py-3 text-sm text-[#F8FAFC] placeholder:text-slate-500 focus:border-[#22D3EE] focus:outline-none"
                     />
                     {fieldErrors.fullName && (
@@ -987,7 +1001,7 @@ export function RegisterPage({
                       type="email"
                       value={biodata.email}
                       onChange={(e) => setBiodata({ ...biodata, email: e.target.value })}
-                      placeholder="nama@lembaga.sch.id"
+                      placeholder="nama@email.com"
                       className="mt-1.5 w-full rounded-xl border border-slate-700 bg-[#080F1D] px-4 py-3 text-sm text-[#F8FAFC] placeholder:text-slate-500 focus:border-[#22D3EE] focus:outline-none"
                     />
                     {fieldErrors.email && (
@@ -996,42 +1010,8 @@ export function RegisterPage({
                   </div>
 
                   <div>
-                    <label htmlFor="position" className="block text-xs font-medium text-[#F8FAFC]">
-                      Jabatan <span className="text-rose-400">*</span>
-                    </label>
-                    <input
-                      id="position"
-                      type="text"
-                      value={biodata.position}
-                      onChange={(e) => setBiodata({ ...biodata, position: e.target.value })}
-                      placeholder="Kepala Sekolah / Pimpinan Pesantren / Operator"
-                      className="mt-1.5 w-full rounded-xl border border-slate-700 bg-[#080F1D] px-4 py-3 text-sm text-[#F8FAFC] placeholder:text-slate-500 focus:border-[#22D3EE] focus:outline-none"
-                    />
-                    {fieldErrors.position && (
-                      <p className="mt-1 text-xs text-rose-400">{fieldErrors.position}</p>
-                    )}
-                  </div>
-
-                  <div className="sm:col-span-2">
-                    <label htmlFor="institution" className="block text-xs font-medium text-[#F8FAFC]">
-                      Nama Sekolah / Pesantren / Lembaga <span className="text-rose-400">*</span>
-                    </label>
-                    <input
-                      id="institution"
-                      type="text"
-                      value={biodata.institution}
-                      onChange={(e) => setBiodata({ ...biodata, institution: e.target.value })}
-                      placeholder="Contoh: Pondok Pesantren Al-Falah Jambi"
-                      className="mt-1.5 w-full rounded-xl border border-slate-700 bg-[#080F1D] px-4 py-3 text-sm text-[#F8FAFC] placeholder:text-slate-500 focus:border-[#22D3EE] focus:outline-none"
-                    />
-                    {fieldErrors.institution && (
-                      <p className="mt-1 text-xs text-rose-400">{fieldErrors.institution}</p>
-                    )}
-                  </div>
-
-                  <div>
                     <label htmlFor="city" className="block text-xs font-medium text-[#F8FAFC]">
-                      Kabupaten / Kota <span className="text-rose-400">*</span>
+                      Kota / Kabupaten <span className="text-rose-400">*</span>
                     </label>
                     <input
                       id="city"
@@ -1047,46 +1027,70 @@ export function RegisterPage({
                   </div>
 
                   <div>
-                    <label htmlFor="province" className="block text-xs font-medium text-[#F8FAFC]">
-                      Provinsi <span className="text-rose-400">*</span>
+                    <label htmlFor="profession" className="block text-xs font-medium text-[#F8FAFC]">
+                      Profesi <span className="text-rose-400">*</span>
                     </label>
-                    <input
-                      id="province"
-                      type="text"
-                      value={biodata.province}
-                      onChange={(e) => setBiodata({ ...biodata, province: e.target.value })}
-                      placeholder="Contoh: Jambi"
-                      className="mt-1.5 w-full rounded-xl border border-slate-700 bg-[#080F1D] px-4 py-3 text-sm text-[#F8FAFC] placeholder:text-slate-500 focus:border-[#22D3EE] focus:outline-none"
-                    />
-                    {fieldErrors.province && (
-                      <p className="mt-1 text-xs text-rose-400">{fieldErrors.province}</p>
+                    <select
+                      id="profession"
+                      value={biodata.profession}
+                      onChange={(e) => setBiodata({ ...biodata, profession: e.target.value })}
+                      className="mt-1.5 w-full rounded-xl border border-slate-700 bg-[#080F1D] px-4 py-3 text-sm text-[#F8FAFC] focus:border-[#22D3EE] focus:outline-none"
+                    >
+                      <option value="">-- Pilih Profesi --</option>
+                      {PROFESSION_OPTIONS.map((prof) => (
+                        <option key={prof} value={prof}>
+                          {prof}
+                        </option>
+                      ))}
+                    </select>
+                    {fieldErrors.profession && (
+                      <p className="mt-1 text-xs text-rose-400">{fieldErrors.profession}</p>
                     )}
                   </div>
 
-                  <div className="sm:col-span-2">
-                    <label htmlFor="aiExperience" className="block text-xs font-medium text-[#F8FAFC]">
-                      Pengalaman Menggunakan AI <span className="text-[#94A3B8]">(Opsional)</span>
+                  <div>
+                    <label htmlFor="infoSource" className="block text-xs font-medium text-[#F8FAFC]">
+                      Sumber Informasi Pelatihan <span className="text-[#94A3B8]">(Opsional)</span>
                     </label>
-                    <textarea
-                      id="aiExperience"
-                      rows={2}
-                      value={biodata.aiExperience}
-                      onChange={(e) => setBiodata({ ...biodata, aiExperience: e.target.value })}
-                      placeholder="Contoh: Belum pernah, atau pernah menggunakan AI untuk menyusun surat & materi."
+                    <select
+                      id="infoSource"
+                      value={biodata.infoSource}
+                      onChange={(e) => setBiodata({ ...biodata, infoSource: e.target.value })}
+                      className="mt-1.5 w-full rounded-xl border border-slate-700 bg-[#080F1D] px-4 py-3 text-sm text-[#F8FAFC] focus:border-[#22D3EE] focus:outline-none"
+                    >
+                      <option value="">-- Pilih Sumber Informasi --</option>
+                      {INFO_SOURCE_OPTIONS.map((src) => (
+                        <option key={src} value={src}>
+                          {src}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="sm:col-span-2">
+                    <label htmlFor="institution" className="block text-xs font-medium text-[#F8FAFC]">
+                      Nama Usaha atau Instansi <span className="text-[#94A3B8]">(Opsional)</span>
+                    </label>
+                    <input
+                      id="institution"
+                      type="text"
+                      value={biodata.institution}
+                      onChange={(e) => setBiodata({ ...biodata, institution: e.target.value })}
+                      placeholder="Opsional — misal: Nama usaha, sekolah, kantor, atau kosongkan"
                       className="mt-1.5 w-full rounded-xl border border-slate-700 bg-[#080F1D] px-4 py-3 text-sm text-[#F8FAFC] placeholder:text-slate-500 focus:border-[#22D3EE] focus:outline-none"
                     />
                   </div>
 
                   <div className="sm:col-span-2">
-                    <label htmlFor="expectations" className="block text-xs font-medium text-[#F8FAFC]">
-                      Harapan Mengikuti Pelatihan <span className="text-[#94A3B8]">(Opsional)</span>
+                    <label htmlFor="trainingGoal" className="block text-xs font-medium text-[#F8FAFC]">
+                      Tujuan Mengikuti Pelatihan <span className="text-[#94A3B8]">(Opsional)</span>
                     </label>
                     <textarea
-                      id="expectations"
+                      id="trainingGoal"
                       rows={2}
-                      value={biodata.expectations}
-                      onChange={(e) => setBiodata({ ...biodata, expectations: e.target.value })}
-                      placeholder="Contoh: Ingin membangun sistem PPDB, SPP, dan laporan hafalan santri di pesantren."
+                      value={biodata.trainingGoal}
+                      onChange={(e) => setBiodata({ ...biodata, trainingGoal: e.target.value })}
+                      placeholder="Contoh: Ingin membuat aplikasi kasir UMKM, website bisnis, sistem sekolah, atau membuka jasa pembuatan website."
                       className="mt-1.5 w-full rounded-xl border border-slate-700 bg-[#080F1D] px-4 py-3 text-sm text-[#F8FAFC] placeholder:text-slate-500 focus:border-[#22D3EE] focus:outline-none"
                     />
                   </div>
@@ -1096,7 +1100,7 @@ export function RegisterPage({
                   <button
                     type="button"
                     onClick={handleNextToStep2}
-                    className="inline-flex h-11 items-center gap-2 rounded-xl bg-[#22D3EE] px-6 text-sm font-semibold text-[#080F1D] transition-colors hover:bg-[#22D3EE]/90"
+                    className="inline-flex h-11 items-center gap-2 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#E5C55C] px-6 text-sm font-bold text-[#080F1D] transition-all hover:brightness-105"
                   >
                     <span>Lanjut ke Konfirmasi Data</span>
                     <ArrowRight className="h-4 w-4" />
@@ -1112,10 +1116,10 @@ export function RegisterPage({
               <div className="space-y-6">
                 <div>
                   <h2 className="font-display text-lg font-semibold text-[#F8FAFC]">
-                    Periksa Kembali Data Pendaftaran Anda
+                    Periksa Kembali Data Pendaftaranmu
                   </h2>
                   <p className="mt-1 text-xs text-[#94A3B8]">
-                    Pastikan nama beserta gelar, WhatsApp, email, dan nama lembaga sudah tepat untuk
+                    Pastikan nama lengkap, WhatsApp, email, kota, dan profesi sudah tepat untuk
                     keperluan sertifikat dan komunikasi pelatihan.
                   </p>
                 </div>
@@ -1140,19 +1144,33 @@ export function RegisterPage({
                     <p className="mt-0.5 font-medium text-[#F8FAFC]">{biodata.email}</p>
                   </div>
                   <div>
-                    <p className="text-xs text-[#94A3B8]">Sekolah / Pesantren / Lembaga</p>
-                    <p className="mt-0.5 font-medium text-[#F8FAFC]">{biodata.institution}</p>
+                    <p className="text-xs text-[#94A3B8]">Kota / Kabupaten</p>
+                    <p className="mt-0.5 font-medium text-[#F8FAFC]">{biodata.city}</p>
                   </div>
                   <div>
-                    <p className="text-xs text-[#94A3B8]">Jabatan</p>
-                    <p className="mt-0.5 font-medium text-[#F8FAFC]">{biodata.position}</p>
+                    <p className="text-xs text-[#94A3B8]">Profesi</p>
+                    <p className="mt-0.5 font-medium text-[#F8FAFC]">{biodata.profession}</p>
                   </div>
-                  <div className="sm:col-span-2">
-                    <p className="text-xs text-[#94A3B8]">Domisili</p>
-                    <p className="mt-0.5 font-medium text-[#F8FAFC]">
-                      {biodata.city}, {biodata.province}
-                    </p>
-                  </div>
+                  {biodata.institution.trim() && (
+                    <div>
+                      <p className="text-xs text-[#94A3B8]">Usaha / Instansi</p>
+                      <p className="mt-0.5 font-medium text-[#F8FAFC]">{biodata.institution}</p>
+                    </div>
+                  )}
+                  {biodata.infoSource.trim() && (
+                    <div>
+                      <p className="text-xs text-[#94A3B8]">Sumber Informasi</p>
+                      <p className="mt-0.5 font-medium text-[#F8FAFC]">{biodata.infoSource}</p>
+                    </div>
+                  )}
+                  {biodata.trainingGoal.trim() && (
+                    <div className="sm:col-span-2">
+                      <p className="text-xs text-[#94A3B8]">Tujuan Mengikuti Pelatihan</p>
+                      <p className="mt-0.5 text-xs leading-relaxed text-[#CBD5E1]">
+                        {biodata.trainingGoal}
+                      </p>
+                    </div>
+                  )}
                 </div>
 
                 {/* Program & Package Details Summary */}

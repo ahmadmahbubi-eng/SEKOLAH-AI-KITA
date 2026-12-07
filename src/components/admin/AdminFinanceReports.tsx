@@ -74,33 +74,29 @@ export function AdminFinanceReports({
   const remainingPayment = Math.max(0, totalRegistrationValue - totalVerified);
   const totalPending = pendingPayments.reduce((sum, p) => sum + Number(p.transferAmount || 0), 0);
 
-  const paketHematCount = activeRegs.filter((r) => r.packageCode === 'paket_hemat').length;
-  const paketPremiumCount = activeRegs.filter((r) => r.packageCode === 'paket_premium').length;
-  const customPackageCount = activeRegs.filter(
-    (r) => r.packageCode && r.packageCode !== 'paket_hemat' && r.packageCode !== 'paket_premium',
+  const activeSchemeCount = activeRegs.filter(
+    (r) =>
+      r.packageCode === 'sakita_intensive' ||
+      (Boolean(r.packageCode) && r.packageCode !== 'paket_hemat' && r.packageCode !== 'paket_premium'),
   ).length;
-  const legacyCount = activeRegs.filter((r) => !r.packageCode).length;
+  const legacySchemeCount = activeRegs.filter(
+    (r) => r.packageCode === 'paket_hemat' || r.packageCode === 'paket_premium' || !r.packageCode,
+  ).length;
   const lodgingNeededCount = activeRegs.filter((r) => r.includesLodging === true).length;
 
-  const hematVerifiedTotal = verifiedPayments
-    .filter((p) => {
-      const reg = registrationById.get(p.registrationId);
-      return (reg?.packageCode || p.packageCode) === 'paket_hemat';
-    })
-    .reduce((sum, p) => sum + Number(p.transferAmount || 0), 0);
-
-  const premiumVerifiedTotal = verifiedPayments
-    .filter((p) => {
-      const reg = registrationById.get(p.registrationId);
-      return (reg?.packageCode || p.packageCode) === 'paket_premium';
-    })
-    .reduce((sum, p) => sum + Number(p.transferAmount || 0), 0);
-
-  const customVerifiedTotal = verifiedPayments
+  const activeSchemeVerifiedTotal = verifiedPayments
     .filter((p) => {
       const reg = registrationById.get(p.registrationId);
       const code = reg?.packageCode || p.packageCode;
       return Boolean(code) && code !== 'paket_hemat' && code !== 'paket_premium';
+    })
+    .reduce((sum, p) => sum + Number(p.transferAmount || 0), 0);
+
+  const legacyVerifiedTotal = verifiedPayments
+    .filter((p) => {
+      const reg = registrationById.get(p.registrationId);
+      const code = reg?.packageCode || p.packageCode;
+      return !code || code === 'paket_hemat' || code === 'paket_premium';
     })
     .reduce((sum, p) => sum + Number(p.transferAmount || 0), 0);
 
@@ -207,53 +203,46 @@ export function AdminFinanceReports({
           </div>
         </div>
 
-        {/* Package & Lodging Breakdown */}
-        <div
-          className={`grid grid-cols-1 gap-4 ${
-            customPackageCount > 0 ? 'sm:grid-cols-2 lg:grid-cols-4' : 'sm:grid-cols-3'
-          }`}
-        >
-          <div className="rounded-xl border border-slate-200 bg-white p-5">
-            <p className="text-xs font-medium text-slate-500">Paket Hemat (Rp1.950.000)</p>
-            <p className="mt-1.5 font-mono text-xl font-bold text-cyan-700 tabular-nums">
-              {paketHematCount} peserta
+        {/* Package & Historical Scheme Breakdown */}
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <div className="rounded-xl border border-indigo-200/80 bg-indigo-50/40 p-5">
+            <p className="text-xs font-medium text-indigo-900">
+              Skema Aktif (SAKITA Intensive / Event)
             </p>
-            <p className="mt-1 text-xs text-slate-500">
-              Lunas terverifikasi: <strong className="font-mono text-slate-800">{formatRupiah(hematVerifiedTotal)}</strong>
+            <p className="mt-1.5 font-mono text-xl font-bold text-indigo-900 tabular-nums">
+              {activeSchemeCount} peserta
+            </p>
+            <p className="mt-1 text-xs text-indigo-900/80">
+              Lunas terverifikasi:{' '}
+              <strong className="font-mono text-slate-900">
+                {formatRupiah(activeSchemeVerifiedTotal)}
+              </strong>
             </p>
           </div>
           <div className="rounded-xl border border-amber-200/80 bg-amber-50/40 p-5">
-            <p className="text-xs font-medium text-amber-800">Paket Premium (Rp2.700.000)</p>
-            <p className="mt-1.5 font-mono text-xl font-bold text-amber-800 tabular-nums">
-              {paketPremiumCount} peserta
+            <p className="text-xs font-medium text-amber-800">
+              Data Skema Lama (Historis Terjaga)
+            </p>
+            <p className="mt-1.5 font-mono text-xl font-bold text-amber-900 tabular-nums">
+              {legacySchemeCount} peserta
             </p>
             <p className="mt-1 text-xs text-amber-900/75">
-              Lunas terverifikasi: <strong className="font-mono text-slate-900">{formatRupiah(premiumVerifiedTotal)}</strong>
+              Lunas terverifikasi:{' '}
+              <strong className="font-mono text-slate-900">
+                {formatRupiah(legacyVerifiedTotal)}
+              </strong>
             </p>
           </div>
-          {customPackageCount > 0 && (
-            <div className="rounded-xl border border-indigo-200/80 bg-indigo-50/40 p-5">
-              <p className="text-xs font-medium text-indigo-800">Paket Event Lainnya / Custom</p>
-              <p className="mt-1.5 font-mono text-xl font-bold text-indigo-800 tabular-nums">
-                {customPackageCount} peserta
-              </p>
-              <p className="mt-1 text-xs text-indigo-900/75">
-                Lunas terverifikasi: <strong className="font-mono text-slate-900">{formatRupiah(customVerifiedTotal)}</strong>
-              </p>
-            </div>
-          )}
           <div className="rounded-xl border border-slate-200 bg-white p-5">
             <p className="flex items-center gap-1.5 text-xs font-medium text-slate-500">
               <BedDouble className="h-3.5 w-3.5 text-indigo-600" />
-              <span>Kebutuhan Penginapan Hotel</span>
+              <span>Hak Penginapan (Legacy / Event Lain)</span>
             </p>
             <p className="mt-1.5 font-mono text-xl font-bold text-slate-900 tabular-nums">
               {lodgingNeededCount} peserta
             </p>
             <p className="mt-1 text-xs text-slate-500">
-              {legacyCount > 0
-                ? `${legacyCount} data lama tanpa atribut paket`
-                : 'Peserta dengan paket termasuk penginapan'}
+              Peserta dengan hak penginapan historis atau event berakomodasi
             </p>
           </div>
         </div>
@@ -374,8 +363,8 @@ export function AdminFinanceReports({
                   <th className="px-6 py-3">Program</th>
                   <th className="px-4 py-3">Kuota</th>
                   <th className="px-4 py-3">Pendaftar</th>
-                  <th className="px-4 py-3">Hemat</th>
-                  <th className="px-4 py-3">Premium</th>
+                  <th className="px-4 py-3">Skema Aktif</th>
+                  <th className="px-4 py-3">Skema Lama</th>
                   <th className="px-4 py-3">Penginapan</th>
                   <th className="px-4 py-3">Lunas</th>
                   <th className="px-4 py-3">Reservasi</th>
@@ -388,8 +377,13 @@ export function AdminFinanceReports({
                   const progRegs = registrations.filter(
                     (r) => r.programId === prog.id && r.registrationStatus !== 'cancelled',
                   );
-                  const progHemat = progRegs.filter((r) => r.packageCode === 'paket_hemat').length;
-                  const progPremium = progRegs.filter((r) => r.packageCode === 'paket_premium').length;
+                  const progActiveScheme = progRegs.filter(
+                    (r) =>
+                      Boolean(r.packageCode) &&
+                      r.packageCode !== 'paket_hemat' &&
+                      r.packageCode !== 'paket_premium',
+                  ).length;
+                  const progLegacyScheme = progRegs.length - progActiveScheme;
                   const progLodging = progRegs.filter((r) => r.includesLodging === true).length;
                   const progRev = allVerifiedPayments
                     .filter((p) => p.programId === prog.id)
@@ -402,9 +396,13 @@ export function AdminFinanceReports({
                       </td>
                       <td className="px-4 py-3.5 font-mono tabular-nums">{prog.quota}</td>
                       <td className="px-4 py-3.5 font-mono tabular-nums">{progRegs.length}</td>
-                      <td className="px-4 py-3.5 font-mono text-cyan-700 tabular-nums">{progHemat}</td>
-                      <td className="px-4 py-3.5 font-mono text-amber-700 tabular-nums">{progPremium}</td>
-                      <td className="px-4 py-3.5 font-mono text-indigo-700 tabular-nums">{progLodging}</td>
+                      <td className="px-4 py-3.5 font-mono text-indigo-700 tabular-nums">
+                        {progActiveScheme}
+                      </td>
+                      <td className="px-4 py-3.5 font-mono text-amber-700 tabular-nums">
+                        {progLegacyScheme}
+                      </td>
+                      <td className="px-4 py-3.5 font-mono text-slate-700 tabular-nums">{progLodging}</td>
                       <td className="px-4 py-3.5 font-mono font-semibold text-emerald-700 tabular-nums">
                         {prog.confirmedCount}
                       </td>

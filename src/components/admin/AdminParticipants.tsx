@@ -1,7 +1,9 @@
 import { useMemo, useState } from 'react';
 import * as XLSX from 'xlsx';
 import {
+  AlertTriangle,
   ArrowUpDown,
+  CheckCircle2,
   Download,
   Edit3,
   Eye,
@@ -13,7 +15,11 @@ import {
   X,
 } from 'lucide-react';
 import { useToast } from '../../context/ToastContext';
-import { getParticipantPackageInfo } from '../../lib/defaults';
+import {
+  getParticipantPackageInfo,
+  isAffectedLegacyJambiParticipant,
+  PROFESSION_OPTIONS,
+} from '../../lib/defaults';
 import {
   formatRupiah,
   formatTimestampID,
@@ -23,7 +29,11 @@ import {
   normalizeWhatsappID,
   toWhatsappLink,
 } from '../../lib/format';
-import { cancelRegistrationAction, updateParticipantDetails } from '../../lib/sakitaService';
+import {
+  cancelRegistrationAction,
+  updateAdminConfirmationStatus,
+  updateParticipantDetails,
+} from '../../lib/sakitaService';
 import type { PaymentStatus, Program, Registration, TrainingPackageCode } from '../../types';
 
 interface AdminParticipantsProps {
@@ -39,11 +49,15 @@ export function AdminParticipants({ programs, registrations }: AdminParticipants
   const [programFilter, setProgramFilter] = useState('all');
   const [packageFilter, setPackageFilter] = useState<'all' | TrainingPackageCode | 'legacy'>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | PaymentStatus>('all');
+  const [professionFilter, setProfessionFilter] = useState<string>('all');
+  const [affectedFilter, setAffectedFilter] = useState<'all' | 'needs_confirmation' | 'confirmed'>('all');
   const [sortField, setSortField] = useState<'createdAt' | 'fullName' | 'registrationNumber'>('createdAt');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
   const [page, setPage] = useState(1);
 
   const [detailTarget, setDetailTarget] = useState<Registration | null>(null);
+  const [confirmationNoteInput, setConfirmationNoteInput] = useState('');
+  const [savingConfirmation, setSavingConfirmation] = useState(false);
   const [editTarget, setEditTarget] = useState<Registration | null>(null);
   const [editForm, setEditForm] = useState({
     fullName: '',
@@ -58,10 +72,18 @@ export function AdminParticipants({ programs, registrations }: AdminParticipants
   const [savingEdit, setSavingEdit] = useState(false);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
 
+  const affectedPendingCount = useMemo(
+    () =>
+      registrations.filter(
+        (r) =>
+          isAffectedLegacyJambiParticipant(r) && r.adminConfirmationStatus !== 'confirmed',
+      ).length,
+    [registrations],
+  );
+
   const packageOptions = useMemo(() => {
     const map = new Map<string, string>();
-    map.set('paket_hemat', 'Paket Hemat');
-    map.set('paket_premium', 'Paket Premium');
+    map.set('sakita_intensive', 'SAKITA INTENSIVE AI BOOTCAMP');
     for (const p of programs) {
       for (const pkg of p.packages || []) {
         if (pkg.code && !map.has(pkg.code)) {
@@ -77,6 +99,15 @@ export function AdminParticipants({ programs, registrations }: AdminParticipants
     return Array.from(map.entries()).map(([code, label]) => ({ code, label }));
   }, [programs, registrations]);
 
+  const professionFilterOptions = useMemo(() => {
+    const set = new Set<string>(PROFESSION_OPTIONS);
+    for (const r of registrations) {
+      const val = (r.profession || r.position || '').trim();
+      if (val && val !== '-') set.add(val);
+    }
+    return Array.from(set);
+  }, [registrations]);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     const list = registrations.filter((r) => {
@@ -86,12 +117,27 @@ export function AdminParticipants({ programs, registrations }: AdminParticipants
         return false;
       }
       if (statusFilter !== 'all' && r.paymentStatus !== statusFilter) return false;
+      if (professionFilter !== 'all') {
+        const regProf = (r.profession || r.position || '').trim();
+        if (regProf !== professionFilter) return false;
+      }
+      if (affectedFilter === 'needs_confirmation') {
+        if (!isAffectedLegacyJambiParticipant(r) || r.adminConfirmationStatus === 'confirmed') {
+          return false;
+        }
+      } else if (affectedFilter === 'confirmed') {
+        if (!isAffectedLegacyJambiParticipant(r) || r.adminConfirmationStatus !== 'confirmed') {
+          return false;
+        }
+      }
       if (!q) return true;
       const pkg = getParticipantPackageInfo(r);
       return (
         r.registrationNumber.toLowerCase().includes(q) ||
         r.fullName.toLowerCase().includes(q) ||
         r.institution.toLowerCase().includes(q) ||
+        (r.profession || '').toLowerCase().includes(q) ||
+        r.position.toLowerCase().includes(q) ||
         r.email.toLowerCase().includes(q) ||
         r.whatsapp.includes(q) ||
         r.city.toLowerCase().includes(q) ||
@@ -114,11 +160,58 @@ export function AdminParticipants({ programs, registrations }: AdminParticipants
       return sortDir === 'asc' ? cmp : -cmp;
     });
     return list;
-  }, [registrations, search, programFilter, packageFilter, statusFilter, sortField, sortDir]);
+  }, [
+    registrations,
+    search,
+    programFilter,
+    packageFilter,
+    statusFilter,
+    professionFilter,
+    affectedFilter,
+    sortField,
+    sortDir,
+  ]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
   const paginated = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+
+  const openDetailModal = (r: Registration) => {
+    setDetailTarget(r);
+    setConfirmationNoteInput(r.adminConfirmationNote || '');
+  };
+
+  const handleUpdateLegacyConfirmation = async (status: 'confirmed' | 'needs_confirmation') => {
+    if (!detailTarget || savingConfirmation) return;
+    setSavingConfirmation(true);
+    try {
+      await updateAdminConfirmationStatus(detailTarget, status, confirmationNoteInput);
+      setDetailTarget((prev) =>
+        prev
+          ? {
+              ...prev,
+              adminConfirmationStatus: status,
+              adminConfirmationNote: confirmationNoteInput.trim(),
+            }
+          : null,
+      );
+      toast(
+        'success',
+        status === 'confirmed'
+          ? 'Konfirmasi peserta terdampak dicatat'
+          : 'Status ditandai perlu konfirmasi ulang',
+        `Nominal historis & hak paket ${detailTarget.registrationNumber} tetap terjaga utuh.`,
+      );
+    } catch (err) {
+      toast(
+        'error',
+        'Gagal memperbarui status konfirmasi',
+        err instanceof Error ? err.message : undefined,
+      );
+    } finally {
+      setSavingConfirmation(false);
+    }
+  };
 
   const toggleSort = (field: typeof sortField) => {
     if (sortField === field) {
@@ -132,6 +225,7 @@ export function AdminParticipants({ programs, registrations }: AdminParticipants
   const buildExportRows = () =>
     filtered.map((r, idx) => {
       const pkg = getParticipantPackageInfo(r);
+      const isAffected = isAffectedLegacyJambiParticipant(r);
       return {
         No: idx + 1,
         'Nomor Registrasi': r.registrationNumber,
@@ -139,15 +233,22 @@ export function AdminParticipants({ programs, registrations }: AdminParticipants
         'Jenis Kelamin': r.gender,
         WhatsApp: formatWhatsappDisplay(r.whatsapp),
         Email: r.email,
-        'Nama Lembaga': r.institution,
-        Jabatan: r.position,
-        'Kabupaten/Kota': r.city,
-        Provinsi: r.province,
+        Profesi: r.profession || r.position || '-',
+        'Usaha / Instansi': r.institution || '-',
+        'Kota / Kabupaten': r.city,
+        Provinsi: r.province || '-',
+        'Sumber Informasi': r.infoSource || '-',
         Program: r.programName,
         'Kode Paket': r.packageCode || 'data_lama',
         'Nama Paket': pkg.label,
         'Fasilitas Penginapan': pkg.lodgingDetailLabel,
         Nominal: r.amount,
+        'Status Konfirmasi Perubahan': isAffected
+          ? r.adminConfirmationStatus === 'confirmed'
+            ? 'Sudah Dikonfirmasi'
+            : 'Perlu Konfirmasi Administrator'
+          : 'Skema Aktif',
+        'Catatan Konfirmasi': r.adminConfirmationNote || '-',
         'Tanggal Mendaftar': formatTimestampID(r.createdAt),
         'Status Pendaftaran': getRegistrationStatusLabel(r.registrationStatus),
         'Status Pembayaran': getPaymentStatusMeta(r.paymentStatus).label,
@@ -273,6 +374,39 @@ export function AdminParticipants({ programs, registrations }: AdminParticipants
         </div>
       </div>
 
+      {/* Affected Legacy Jambi Participants Banner */}
+      {affectedPendingCount > 0 && (
+        <div className="no-print flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3.5 text-xs text-amber-950">
+          <div className="flex items-start gap-2.5">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+            <div>
+              <p className="font-semibold">
+                {affectedPendingCount} Peserta Terdampak Perubahan Skema Jambi Perlu Konfirmasi
+                Administrator
+              </p>
+              <p className="mt-0.5 text-amber-900/80">
+                Data pembayaran historis &amp; hak penginapan lama tetap dijaga utuh dan tidak
+                diubah. Hubungi peserta untuk konfirmasi penyesuaian jadwal 3 hari / penginapan.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setAffectedFilter((prev) =>
+                prev === 'needs_confirmation' ? 'all' : 'needs_confirmation',
+              );
+              setPage(1);
+            }}
+            className="inline-flex h-8 shrink-0 items-center rounded-lg bg-amber-600 px-3 text-xs font-semibold text-white hover:bg-amber-700"
+          >
+            {affectedFilter === 'needs_confirmation'
+              ? 'Tampilkan Semua Peserta'
+              : `Filter Peserta Terdampak (${affectedPendingCount})`}
+          </button>
+        </div>
+      )}
+
       {/* Filters Bar */}
       <div className="no-print grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:grid-cols-12">
         <div className="relative sm:col-span-4">
@@ -284,7 +418,7 @@ export function AdminParticipants({ programs, registrations }: AdminParticipants
               setSearch(e.target.value);
               setPage(1);
             }}
-            placeholder="Cari nama, no. registrasi, paket, lembaga, kota..."
+            placeholder="Cari nama, no. registrasi, profesi, usaha/instansi, kota..."
             className="h-10 w-full rounded-lg border border-slate-300 pl-9 pr-3 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
           />
         </div>
@@ -305,21 +439,20 @@ export function AdminParticipants({ programs, registrations }: AdminParticipants
           ))}
         </select>
         <select
-          value={packageFilter}
+          value={professionFilter}
           onChange={(e) => {
-            setPackageFilter(e.target.value as 'all' | TrainingPackageCode | 'legacy');
+            setProfessionFilter(e.target.value);
             setPage(1);
           }}
-          aria-label="Filter paket"
+          aria-label="Filter profesi"
           className="h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-700 sm:col-span-2 focus:border-slate-900 focus:outline-none"
         >
-          <option value="all">Semua Paket</option>
-          {packageOptions.map((opt) => (
-            <option key={opt.code} value={opt.code}>
-              {opt.label}
+          <option value="all">Semua Profesi</option>
+          {professionFilterOptions.map((prof) => (
+            <option key={prof} value={prof}>
+              {prof}
             </option>
           ))}
-          <option value="legacy">Data Lama</option>
         </select>
         <select
           value={statusFilter}
@@ -337,6 +470,38 @@ export function AdminParticipants({ programs, registrations }: AdminParticipants
           <option value="minta_bukti_ulang">Minta Bukti Ulang</option>
           <option value="ditolak">Pembayaran Ditolak</option>
           <option value="daftar_tunggu">Daftar Tunggu</option>
+        </select>
+        <select
+          value={packageFilter}
+          onChange={(e) => {
+            setPackageFilter(e.target.value as 'all' | TrainingPackageCode | 'legacy');
+            setPage(1);
+          }}
+          aria-label="Filter paket"
+          className="h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-700 sm:col-span-6 focus:border-slate-900 focus:outline-none"
+        >
+          <option value="all">Semua Paket</option>
+          {packageOptions.map((opt) => (
+            <option key={opt.code} value={opt.code}>
+              {opt.label}
+            </option>
+          ))}
+          <option value="legacy">Data Lama (Tanpa Kode Paket)</option>
+        </select>
+        <select
+          value={affectedFilter}
+          onChange={(e) => {
+            setAffectedFilter(e.target.value as 'all' | 'needs_confirmation' | 'confirmed');
+            setPage(1);
+          }}
+          aria-label="Filter peserta terdampak perubahan"
+          className="h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-700 sm:col-span-6 focus:border-slate-900 focus:outline-none"
+        >
+          <option value="all">Semua Status Konfirmasi Perubahan</option>
+          <option value="needs_confirmation">
+            Peserta Terdampak Perubahan — Perlu Konfirmasi Admin
+          </option>
+          <option value="confirmed">Peserta Terdampak Perubahan — Sudah Dikonfirmasi</option>
         </select>
       </div>
 
@@ -370,11 +535,10 @@ export function AdminParticipants({ programs, registrations }: AdminParticipants
                 <th className="px-3 py-3">L/P</th>
                 <th className="px-3 py-3">WhatsApp</th>
                 <th className="px-3 py-3">Email</th>
-                <th className="px-3 py-3">Nama Lembaga</th>
-                <th className="px-3 py-3">Jabatan</th>
+                <th className="px-3 py-3">Profesi</th>
+                <th className="px-3 py-3">Usaha / Instansi</th>
                 <th className="px-3 py-3">Kab/Kota</th>
-                <th className="px-3 py-3">Provinsi</th>
-                <th className="px-3 py-3">Paket & Penginapan</th>
+                <th className="px-3 py-3">Paket &amp; Status Skema</th>
                 <th className="px-3 py-3">
                   <button
                     type="button"
@@ -392,7 +556,7 @@ export function AdminParticipants({ programs, registrations }: AdminParticipants
             <tbody className="divide-y divide-slate-200 text-slate-700">
               {paginated.length === 0 ? (
                 <tr>
-                  <td colSpan={14} className="px-6 py-12 text-center text-sm text-slate-500">
+                  <td colSpan={13} className="px-6 py-12 text-center text-sm text-slate-500">
                     Tidak ada data peserta yang sesuai dengan filter saat ini.
                   </td>
                 </tr>
@@ -402,6 +566,8 @@ export function AdminParticipants({ programs, registrations }: AdminParticipants
                   const statusMeta = getPaymentStatusMeta(r.paymentStatus);
                   const pkg = getParticipantPackageInfo(r);
                   const isCancelled = r.registrationStatus === 'cancelled';
+                  const isAffected = isAffectedLegacyJambiParticipant(r);
+                  const isConfirmed = r.adminConfirmationStatus === 'confirmed';
                   return (
                     <tr key={r.id} className={`hover:bg-slate-50 ${isCancelled ? 'opacity-60' : ''}`}>
                       <td className="px-3 py-3 font-mono tabular-nums text-slate-500">{rowNum}</td>
@@ -423,18 +589,26 @@ export function AdminParticipants({ programs, registrations }: AdminParticipants
                         {formatWhatsappDisplay(r.whatsapp)}
                       </td>
                       <td className="px-3 py-3 max-w-[160px] truncate">{r.email}</td>
-                      <td className="px-3 py-3 min-w-[150px]">{r.institution}</td>
-                      <td className="px-3 py-3">{r.position}</td>
-                      <td className="px-3 py-3 whitespace-nowrap">{r.city}</td>
-                      <td className="px-3 py-3 whitespace-nowrap">{r.province}</td>
+                      <td className="px-3 py-3 min-w-[130px] font-medium text-slate-800">
+                        {r.profession || r.position || '-'}
+                      </td>
+                      <td className="px-3 py-3 min-w-[140px] text-slate-600">
+                        {r.institution || '-'}
+                      </td>
+                      <td className="px-3 py-3 whitespace-nowrap">
+                        {r.city}
+                        {r.province ? `, ${r.province}` : ''}
+                      </td>
                       <td className="px-3 py-3 whitespace-nowrap">
                         <span
                           className={`font-semibold ${
                             pkg.code === 'paket_premium'
                               ? 'text-amber-700'
-                              : pkg.code === 'paket_hemat'
-                                ? 'text-cyan-700'
-                                : 'text-slate-500'
+                              : pkg.code === 'sakita_intensive'
+                                ? 'text-indigo-700'
+                                : pkg.code === 'paket_hemat'
+                                  ? 'text-cyan-700'
+                                  : 'text-slate-600'
                           }`}
                         >
                           {pkg.label}
@@ -442,6 +616,17 @@ export function AdminParticipants({ programs, registrations }: AdminParticipants
                         <span className="block text-[11px] text-slate-500">
                           {pkg.lodgingShortLabel} · {formatRupiah(r.amount)}
                         </span>
+                        {isAffected && (
+                          <span
+                            className={`mt-1 inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                              isConfirmed
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : 'bg-amber-100 text-amber-900'
+                            }`}
+                          >
+                            {isConfirmed ? 'Terkonfirmasi' : 'Perlu Konfirmasi Administrator'}
+                          </span>
+                        )}
                       </td>
                       <td className="px-3 py-3 whitespace-nowrap tabular-nums text-slate-500">
                         {formatTimestampID(r.createdAt)}
@@ -467,7 +652,7 @@ export function AdminParticipants({ programs, registrations }: AdminParticipants
                         <div className="inline-flex items-center gap-1">
                           <button
                             type="button"
-                            onClick={() => setDetailTarget(r)}
+                            onClick={() => openDetailModal(r)}
                             title="Lihat detail"
                             className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900"
                           >
@@ -586,15 +771,18 @@ export function AdminParticipants({ programs, registrations }: AdminParticipants
                 </dd>
               </div>
               <div>
-                <dt className="text-xs text-slate-500">Lembaga & Jabatan</dt>
+                <dt className="text-xs text-slate-500">Profesi &amp; Usaha / Instansi</dt>
                 <dd className="font-medium text-slate-900">
-                  {detailTarget.institution} · {detailTarget.position}
+                  {[detailTarget.profession || detailTarget.position, detailTarget.institution]
+                    .filter((v) => v && v !== '-')
+                    .join(' · ') || '-'}
                 </dd>
               </div>
               <div>
                 <dt className="text-xs text-slate-500">Domisili</dt>
                 <dd className="font-medium text-slate-900">
-                  {detailTarget.city}, {detailTarget.province}
+                  {detailTarget.city}
+                  {detailTarget.province ? `, ${detailTarget.province}` : ''}
                 </dd>
               </div>
               <div>
@@ -610,15 +798,74 @@ export function AdminParticipants({ programs, registrations }: AdminParticipants
                   {getRegistrationStatusLabel(detailTarget.registrationStatus)})
                 </dd>
               </div>
+              {detailTarget.infoSource && (
+                <div className="sm:col-span-2">
+                  <dt className="text-xs text-slate-500">Sumber Informasi</dt>
+                  <dd className="mt-0.5 text-slate-700">{detailTarget.infoSource}</dd>
+                </div>
+              )}
               <div className="sm:col-span-2">
-                <dt className="text-xs text-slate-500">Pengalaman AI</dt>
-                <dd className="mt-0.5 text-slate-700">{detailTarget.aiExperience || '-'}</dd>
-              </div>
-              <div className="sm:col-span-2">
-                <dt className="text-xs text-slate-500">Harapan Pelatihan</dt>
-                <dd className="mt-0.5 text-slate-700">{detailTarget.expectations || '-'}</dd>
+                <dt className="text-xs text-slate-500">Tujuan / Harapan Pelatihan</dt>
+                <dd className="mt-0.5 text-slate-700">
+                  {detailTarget.trainingGoal || detailTarget.expectations || '-'}
+                </dd>
               </div>
             </dl>
+
+            {/* Legacy Affected Participant Confirmation Panel */}
+            {isAffectedLegacyJambiParticipant(detailTarget) && (
+              <div className="mt-5 rounded-xl border border-amber-300 bg-amber-50/70 p-4 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="inline-flex items-center gap-1.5 font-semibold text-amber-950">
+                    {detailTarget.adminConfirmationStatus === 'confirmed' ? (
+                      <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                    ) : (
+                      <AlertTriangle className="h-4 w-4 text-amber-600" />
+                    )}
+                    <span>
+                      {detailTarget.adminConfirmationStatus === 'confirmed'
+                        ? 'Peserta Terdampak — Sudah Dikonfirmasi Administrator'
+                        : 'Peserta Terdampak Perubahan Skema — Perlu Konfirmasi Administrator'}
+                    </span>
+                  </p>
+                </div>
+                <p className="mt-1 text-amber-900/85">
+                  Nominal historis ({formatRupiah(detailTarget.amount)}) dan keterangan penginapan
+                  lama dijaga utuh dan tidak diubah secara otomatis. Catat hasil konfirmasi dengan
+                  peserta di bawah ini:
+                </p>
+                <textarea
+                  rows={2}
+                  value={confirmationNoteInput}
+                  onChange={(e) => setConfirmationNoteInput(e.target.value)}
+                  placeholder="Contoh: Sudah dikonfirmasi via WA mengenai jadwal 28–30 Des & hak penginapan/penyesuaian..."
+                  className="mt-2.5 w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-slate-900 focus:outline-none"
+                />
+                <div className="mt-2.5 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={savingConfirmation}
+                    onClick={() => void handleUpdateLegacyConfirmation('confirmed')}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-emerald-600 px-3 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    <span>
+                      {savingConfirmation ? 'Menyimpan...' : 'Tandai Sudah Dikonfirmasi'}
+                    </span>
+                  </button>
+                  {detailTarget.adminConfirmationStatus === 'confirmed' && (
+                    <button
+                      type="button"
+                      disabled={savingConfirmation}
+                      onClick={() => void handleUpdateLegacyConfirmation('needs_confirmation')}
+                      className="inline-flex h-8 items-center rounded-lg border border-amber-400 bg-white px-3 text-xs font-semibold text-amber-900 hover:bg-amber-100 disabled:opacity-50"
+                    >
+                      Tandai Perlu Konfirmasi Ulang
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
 
             <div className="mt-6 flex justify-end gap-2 border-t border-slate-200 pt-4">
               <a
@@ -709,7 +956,7 @@ export function AdminParticipants({ programs, registrations }: AdminParticipants
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700">Jabatan</label>
+                <label className="block text-xs font-medium text-slate-700">Profesi / Jabatan</label>
                 <input
                   type="text"
                   required
@@ -719,17 +966,18 @@ export function AdminParticipants({ programs, registrations }: AdminParticipants
                 />
               </div>
               <div className="sm:col-span-2">
-                <label className="block text-xs font-medium text-slate-700">Nama Lembaga</label>
+                <label className="block text-xs font-medium text-slate-700">
+                  Usaha / Instansi (Opsional)
+                </label>
                 <input
                   type="text"
-                  required
                   value={editForm.institution}
                   onChange={(e) => setEditForm({ ...editForm, institution: e.target.value })}
                   className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700">Kabupaten/Kota</label>
+                <label className="block text-xs font-medium text-slate-700">Kota / Kabupaten</label>
                 <input
                   type="text"
                   required
@@ -739,10 +987,9 @@ export function AdminParticipants({ programs, registrations }: AdminParticipants
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700">Provinsi</label>
+                <label className="block text-xs font-medium text-slate-700">Provinsi (Opsional)</label>
                 <input
                   type="text"
-                  required
                   value={editForm.province}
                   onChange={(e) => setEditForm({ ...editForm, province: e.target.value })}
                   className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"

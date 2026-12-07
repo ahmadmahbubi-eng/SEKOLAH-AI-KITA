@@ -290,7 +290,11 @@ export function AdminVerification({ programs, registrations, payments }: AdminVe
                     {selectedReg?.fullName || selectedPayment.senderName}
                   </h2>
                   <p className="text-xs text-slate-500">
-                    {selectedReg ? `${selectedReg.institution} · ${selectedReg.position}` : 'Detail peserta'}
+                    {selectedReg
+                      ? [selectedReg.profession || selectedReg.position, selectedReg.institution]
+                          .filter((v) => v && v !== '-')
+                          .join(' · ') || 'Detail peserta'
+                      : 'Detail peserta'}
                   </p>
                 </div>
                 <div className="text-left sm:text-right">
@@ -505,7 +509,7 @@ export function AdminVerification({ programs, registrations, payments }: AdminVe
                     rows={2}
                     value={reasonNote}
                     onChange={(e) => setReasonNote(e.target.value)}
-                    placeholder="Contoh: Foto struk terpotong atau nominal belum sesuai tagihan paket (Rp1.950.000 / Rp2.700.000)."
+                    placeholder="Contoh: Foto struk terpotong atau nominal belum sesuai tagihan (Rp1.950.000 Early Bird / Rp2.500.000 Normal)."
                     className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
                   />
                 </div>

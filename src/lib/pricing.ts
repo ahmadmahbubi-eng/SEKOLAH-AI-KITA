@@ -13,15 +13,15 @@ export const DEFAULT_JAMBI_PROMO_CONFIG: ProgramPromoConfig = {
   enabled: true,
   status: 'auto',
   name: 'EARLY BIRD SPECIAL',
-  title: 'Daftar Lebih Awal, Hemat Lebih Banyak!',
+  title: 'Investasi Keterampilan Masa Depan',
   description:
-    'Nikmati harga spesial pelatihan SAKITA mulai Rp1.950.000 hanya hingga 6 Desember 2026.',
-  normalPriceNotice: 'Harga normal Rp3.500.000 berlaku mulai 7 Desember 2026.',
+    'Nikmati harga promo Rp1.950.000 (hemat Rp550.000) hanya hingga 17 Desember 2026.',
+  normalPriceNotice: 'Harga normal Rp2.500.000 berlaku mulai 18 Desember 2026.',
   termsNotice:
-    'Harga Early Bird berlaku bagi peserta yang menyelesaikan pembayaran paling lambat 6 Desember 2026 pukul 23.59 WIB. Pendaftaran tanpa pembayaran tidak mengunci harga Early Bird.',
-  ctaLabel: 'Amankan Harga Early Bird Sekarang',
+    'Harga promo berlaku bagi peserta yang menyelesaikan pembayaran paling lambat 17 Desember 2026 pukul 23.59 WIB. Pendaftaran tanpa pembayaran tidak mengunci harga promo. Biaya pelatihan tidak termasuk penginapan.',
+  ctaLabel: 'Daftar & Amankan Harga Promo',
   startDate: '',
-  endDate: '2026-12-06',
+  endDate: '2026-12-17',
   endTime: '23:59:59',
   timezone: 'Asia/Jakarta',
   showCountdown: true,
@@ -117,8 +117,20 @@ export function getPromoCutoffIso(promo?: ProgramPromoConfig | null): string | n
   return new Date(cutoffMs).toISOString();
 }
 
+export function isLegacyV3JambiPromoConfig(promo?: ProgramPromoConfig | null): boolean {
+  if (!promo) return false;
+  const isOldCutoff = (promo.endDate || '').trim() === '2026-12-06';
+  const mentionsOldPrice =
+    (promo.normalPriceNotice || '').includes('3.500.000') ||
+    (promo.description || '').includes('6 Desember 2026');
+  return isOldCutoff && mentionsOldPrice;
+}
+
 export function getProgramPromoConfig(program?: Program | null): ProgramPromoConfig {
   if (program?.promoConfig) {
+    if (program.id === FLAGSHIP_PROGRAM_ID && isLegacyV3JambiPromoConfig(program.promoConfig)) {
+      return { ...DEFAULT_JAMBI_PROMO_CONFIG };
+    }
     return {
       ...DEFAULT_INACTIVE_PROMO_CONFIG,
       ...program.promoConfig,
@@ -192,6 +204,7 @@ export interface ResolvedPackagePricing {
   promoPrice: number;
   effectivePrice: number;
   savings: number;
+  savingsPercentage: number;
   isPromoApplied: boolean;
   isPromoActive: boolean;
   pricingTier: 'early_bird' | 'normal';
@@ -232,6 +245,8 @@ export function resolvePackagePricing(
   const effectivePrice = isPromoApplied ? promoPrice : normalPrice;
   // Dynamically calculated: NEVER hardcoded
   const savings = isPromoApplied ? Math.max(0, normalPrice - promoPrice) : 0;
+  const savingsPercentage =
+    isPromoApplied && normalPrice > 0 ? Math.round((savings / normalPrice) * 100) : 0;
 
   return {
     package: pkg,
@@ -241,6 +256,7 @@ export function resolvePackagePricing(
     promoPrice,
     effectivePrice,
     savings,
+    savingsPercentage,
     isPromoApplied,
     isPromoActive: isPromoApplied,
     pricingTier: isPromoApplied ? 'early_bird' : 'normal',

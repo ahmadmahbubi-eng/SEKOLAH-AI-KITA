@@ -99,7 +99,7 @@ export function HeroDashboardPreview() {
           <div className="flex items-center gap-2">
             <LayoutDashboard className="h-4 w-4 text-[#22D3EE]" />
             <span className="text-xs font-medium text-[#F8FAFC]">
-              Ilustrasi Produk — Sistem Digital Lembaga
+              Ilustrasi Produk — Aplikasi Digital SAKITA
             </span>
           </div>
           <span className="font-mono text-[11px] text-[#94A3B8]">Simulasi Antarmuka</span>
@@ -191,7 +191,7 @@ export function HeroDashboardPreview() {
           <CheckCircle2 className="h-3.5 w-3.5 text-[#10B981]" />
           <span>Contoh ilustrasi proyek praktik peserta SAKITA</span>
         </span>
-        <span className="font-mono text-[#22D3EE]/80">4 Hari · 10 Proyek</span>
+        <span className="font-mono text-[#22D3EE]/80">3 Hari · 10 Target Proyek</span>
       </div>
     </div>
   );

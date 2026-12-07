@@ -19,6 +19,58 @@ interface DemoAppGallerySectionProps {
   onModalChange?: (open: boolean) => void;
 }
 
+type GalleryCategoryGroup =
+  | 'Semua'
+  | 'Pendidikan & Pesantren'
+  | 'Bisnis & UMKM'
+  | 'Pemerintahan & Perkantoran'
+  | 'Personal & Profesional';
+
+const GALLERY_CATEGORY_ORDER: Exclude<GalleryCategoryGroup, 'Semua'>[] = [
+  'Pendidikan & Pesantren',
+  'Bisnis & UMKM',
+  'Pemerintahan & Perkantoran',
+  'Personal & Profesional',
+];
+
+function classifyDemoAppCategory(app: DemoAppItem): Exclude<GalleryCategoryGroup, 'Semua'> {
+  const hay = `${app.category || ''} ${app.name || ''} ${app.subtitle || ''}`.toLowerCase();
+  if (
+    hay.includes('bisnis') ||
+    hay.includes('umkm') ||
+    hay.includes('kasir') ||
+    hay.includes('pos') ||
+    hay.includes('toko') ||
+    hay.includes('usaha')
+  ) {
+    return 'Bisnis & UMKM';
+  }
+  if (
+    hay.includes('pemerintahan') ||
+    hay.includes('desa') ||
+    hay.includes('pelayanan publik') ||
+    hay.includes('perkantoran') ||
+    hay.includes('administrasi')
+  ) {
+    return 'Pemerintahan & Perkantoran';
+  }
+  if (
+    hay.includes('pendidikan') ||
+    hay.includes('pesantren') ||
+    hay.includes('sekolah') ||
+    hay.includes('ppdb') ||
+    hay.includes('spp') ||
+    hay.includes('akademik') ||
+    hay.includes('cbt') ||
+    hay.includes('ujian') ||
+    hay.includes('finance') ||
+    hay.includes('keuangan')
+  ) {
+    return 'Pendidikan & Pesantren';
+  }
+  return 'Personal & Profesional';
+}
+
 export function extractDisplayDomain(rawUrl: string, fallbackDomain?: string): string {
   if (fallbackDomain?.trim()) return fallbackDomain.trim();
   try {
@@ -272,7 +324,7 @@ function DemoAppCard({ app, onOpenDemo }: GalleryCardProps) {
                   : 'bg-[#22D3EE] text-[#080F1D] hover:bg-[#22D3EE]/90'
             }`}
           >
-            <span>Coba Demo</span>
+            <span>Coba Demo Aplikasi</span>
             <ExternalLink className="h-3.5 w-3.5" />
           </a>
         </div>
@@ -286,6 +338,7 @@ export function DemoAppGallerySection({
   onModalChange,
 }: DemoAppGallerySectionProps) {
   const [allAppsModalOpen, setAllAppsModalOpen] = useState(false);
+  const [selectedCategory, setSelectedCategory] = useState<GalleryCategoryGroup>('Semua');
 
   // STRICT RULE: Only show published applications with a verified demo URL.
   // Zero placeholder, "Segera Hadir", "Coming Soon", or unlinked cards.
@@ -298,10 +351,19 @@ export function DemoAppGallerySection({
     )
     .sort((a, b) => a.orderNumber - b.orderNumber || a.name.localeCompare(b.name));
 
-  const featuredApps = publishedApps.slice(0, 4);
-  const extraApps = publishedApps.slice(4);
-  const spotlightExtraApps = extraApps.slice(0, 2);
-  const hasMoreApps = extraApps.length > 0;
+  // Only show categories that actually have published demo apps (zero empty categories)
+  const nonEmptyCategories = GALLERY_CATEGORY_ORDER.filter((group) =>
+    publishedApps.some((app) => classifyDemoAppCategory(app) === group),
+  );
+
+  const filteredApps =
+    selectedCategory === 'Semua'
+      ? publishedApps
+      : publishedApps.filter((app) => classifyDemoAppCategory(app) === selectedCategory);
+
+  const visibleApps =
+    selectedCategory === 'Semua' ? filteredApps.slice(0, 6) : filteredApps;
+  const hasMoreApps = selectedCategory === 'Semua' && filteredApps.length > 6;
 
   useEffect(() => {
     onModalChange?.(allAppsModalOpen);
@@ -350,11 +412,11 @@ export function DemoAppGallerySection({
               Galeri Aplikasi SAKITA
             </p>
             <h2 className="mt-2 font-display text-2xl font-bold tracking-tight text-[#F8FAFC] sm:text-3xl lg:text-4xl [text-wrap:balance]">
-              Jelajahi Karya Nyata Kami
+              Inilah Contoh Aplikasi yang Bisa Kamu Buat.
             </h2>
             <p className="mt-2 text-sm leading-relaxed text-[#CBD5E1] sm:text-base">
-              Bukan sekadar teori. Coba langsung aplikasi yang dapat kamu pelajari cara
-              pembuatannya bersama SEKOLAH AI KITA.
+              Dari pendidikan, bisnis, pemerintahan hingga kebutuhan pribadi. Eksplorasi berbagai
+              kemungkinan pengembangan aplikasi menggunakan AI.
             </p>
           </div>
 
@@ -363,10 +425,10 @@ export function DemoAppGallerySection({
             <div className="rounded-xl border border-[#22D3EE]/30 bg-[#0F172A]/90 px-4 py-2.5">
               <p className="flex items-center gap-2 font-display text-xs font-bold text-[#F8FAFC] sm:text-sm tabular-nums">
                 <span className="h-2 w-2 rounded-full bg-[#10B981]" />
-                <span>{publishedApps.length} Aplikasi Demo Tersedia</span>
+                <span>{publishedApps.length} Aplikasi Demo Aktif</span>
               </p>
             </div>
-            {hasMoreApps && (
+            {publishedApps.length > 6 && (
               <button
                 type="button"
                 onClick={() => setAllAppsModalOpen(true)}
@@ -379,159 +441,77 @@ export function DemoAppGallerySection({
           </div>
         </div>
 
-        {/* Responsive Real Demo Grid: Desktop 4 / Tablet 2 / Mobile 1 */}
-        <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4 lg:gap-5">
-          {featuredApps.map((app) => (
+        {/* Category Filter Tabs (Only non-empty categories shown) */}
+        {nonEmptyCategories.length > 1 && (
+          <div
+            role="tablist"
+            aria-label="Filter kategori galeri aplikasi"
+            className="mt-5 flex flex-wrap items-center gap-2"
+          >
+            {(['Semua', ...nonEmptyCategories] as GalleryCategoryGroup[]).map((group) => {
+              const count =
+                group === 'Semua'
+                  ? publishedApps.length
+                  : publishedApps.filter((a) => classifyDemoAppCategory(a) === group).length;
+              const active = selectedCategory === group;
+              return (
+                <button
+                  key={group}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setSelectedCategory(group)}
+                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap ${
+                    active
+                      ? 'border-[#D4AF37]/70 bg-[#D4AF37]/14 text-[#EBD077]'
+                      : 'border-slate-800 bg-[#0F172A]/80 text-[#CBD5E1] hover:border-slate-700 hover:text-white'
+                  }`}
+                >
+                  <span>{group}</span>
+                  <span className="font-mono text-[10px] opacity-80 tabular-nums">({count})</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Responsive Real Demo Grid: Desktop 3 / Tablet 2 / Mobile 1 */}
+        <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 lg:gap-5">
+          {visibleApps.map((app) => (
             <DemoAppCard key={app.id} app={app} onOpenDemo={handleOpenDemo} />
           ))}
         </div>
 
-        {/* Compact Single-Row Extra Apps Strip (shows up to 2 extra apps side-by-side without lengthening the page) */}
-        {hasMoreApps && spotlightExtraApps.length > 0 && (
-          <div className="mt-4 space-y-3">
-            <div
-              className={`grid grid-cols-1 gap-3.5 ${
-                spotlightExtraApps.length >= 2 ? 'lg:grid-cols-2' : ''
-              }`}
+        {hasMoreApps && (
+          <div className="mt-5 flex justify-center">
+            <button
+              type="button"
+              onClick={() => setAllAppsModalOpen(true)}
+              className="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-[#22D3EE]/45 bg-[#0F172A]/90 px-5 text-xs font-bold text-[#22D3EE] transition-colors hover:border-[#22D3EE] hover:bg-[#0F172A]"
             >
-              {spotlightExtraApps.map((extraApp) => {
-                const catLower = (extraApp.category || '').toLowerCase();
-                const isBusinessBonus =
-                  catLower.includes('bisnis') || catLower.includes('umkm');
-                const isGov =
-                  catLower.includes('pemerintahan') ||
-                  catLower.includes('pelayanan publik') ||
-                  catLower.includes('desa');
-
-                return (
-                  <div
-                    key={extraApp.id}
-                    className={`flex flex-col items-stretch justify-between gap-3 rounded-2xl border p-3.5 sm:flex-row sm:items-center sm:px-4 ${
-                      isBusinessBonus
-                        ? 'border-[#D4AF37]/35 bg-gradient-to-r from-[#111B33] via-[#0F172A] to-[#0B1426]'
-                        : isGov
-                          ? 'border-[#10B981]/35 bg-gradient-to-r from-[#0E1E2E] via-[#0F172A] to-[#0B1426]'
-                          : 'border-slate-800/90 bg-gradient-to-r from-[#0F1B33] via-[#0F172A] to-[#0B1426]'
-                    }`}
-                  >
-                    <div className="flex min-w-0 items-center gap-3.5">
-                      <a
-                        href={extraApp.demoUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        onClick={() => handleOpenDemo(extraApp)}
-                        aria-label={`Buka demo ${extraApp.name} di tab baru`}
-                        className="w-24 shrink-0 sm:w-28"
-                      >
-                        <DemoAppPreviewVisual
-                          name={extraApp.name}
-                          domain={extractDisplayDomain(extraApp.demoUrl, extraApp.domain)}
-                          screenshotUrl={extraApp.screenshotUrl}
-                          ogImageUrl={extraApp.ogImageUrl}
-                          faviconUrl={extraApp.faviconUrl}
-                          icon={extraApp.icon}
-                          category={extraApp.category}
-                          compact
-                          className={`rounded-lg ${
-                            isBusinessBonus
-                              ? 'border-[#D4AF37]/35'
-                              : isGov
-                                ? 'border-[#10B981]/35'
-                                : 'border-slate-700/80'
-                          }`}
-                        />
-                      </a>
-                      <div className="min-w-0">
-                        <p
-                          className={`font-mono text-[10px] font-semibold uppercase tracking-[0.12em] truncate ${
-                            isBusinessBonus
-                              ? 'text-[#EBD077]'
-                              : isGov
-                                ? 'text-[#34D399]'
-                                : 'text-[#22D3EE]'
-                          }`}
-                        >
-                          {isBusinessBonus
-                            ? `Aplikasi Bonus · ${extraApp.category}`
-                            : extraApp.category || 'Aplikasi Digital'}
-                        </p>
-                        <h3 className="mt-0.5 font-display text-sm font-bold text-[#F8FAFC] sm:text-base truncate">
-                          {extraApp.name}
-                        </h3>
-                        <p className="mt-0.5 line-clamp-1 text-xs text-[#94A3B8]">
-                          {extraApp.description || extraApp.metaDescription || extraApp.subtitle}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="flex shrink-0 items-center gap-2">
-                      <a
-                        href={extraApp.demoUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        onClick={() => handleOpenDemo(extraApp)}
-                        className={`inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-xl px-3.5 text-xs font-bold transition-all whitespace-nowrap sm:flex-none ${
-                          isBusinessBonus
-                            ? 'bg-gradient-to-r from-[#D4AF37] to-[#E5C55C] text-[#080F1D] hover:brightness-105'
-                            : isGov
-                              ? 'bg-[#34D399] text-[#080F1D] hover:bg-[#34D399]/90'
-                              : 'bg-[#22D3EE] text-[#080F1D] hover:bg-[#22D3EE]/90'
-                        }`}
-                      >
-                        <span>Coba Demo</span>
-                        <ExternalLink className="h-3.5 w-3.5" />
-                      </a>
-                      {spotlightExtraApps.length === 1 && (
-                        <button
-                          type="button"
-                          onClick={() => setAllAppsModalOpen(true)}
-                          className="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#22D3EE]/45 bg-[#080F1D]/90 px-3.5 text-xs font-bold text-[#22D3EE] transition-colors hover:border-[#22D3EE] whitespace-nowrap sm:flex-none"
-                        >
-                          <Grid2x2 className="h-3.5 w-3.5" />
-                          <span>Lihat Semua ({publishedApps.length})</span>
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-
-            {extraApps.length > 2 && (
-              <div className="flex justify-center">
-                <button
-                  type="button"
-                  onClick={() => setAllAppsModalOpen(true)}
-                  className="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-[#22D3EE]/45 bg-[#0F172A]/90 px-5 text-xs font-bold text-[#22D3EE] transition-colors hover:border-[#22D3EE] hover:bg-[#0F172A]"
-                >
-                  <Grid2x2 className="h-3.5 w-3.5" />
-                  <span>Lihat Semua Aplikasi ({publishedApps.length})</span>
-                </button>
-              </div>
-            )}
+              <Grid2x2 className="h-3.5 w-3.5" />
+              <span>Lihat Semua Aplikasi ({publishedApps.length})</span>
+            </button>
           </div>
         )}
 
         {/* Compact Conversion Strip */}
-        <div className="mt-6 flex flex-col items-start justify-between gap-4 rounded-2xl border border-[#22D3EE]/30 bg-gradient-to-r from-[#0F1E3A] via-[#0F172A] to-[#0B162C] p-5 sm:p-6 lg:flex-row lg:items-center">
+        <div className="mt-6 flex flex-col items-start justify-between gap-4 rounded-2xl border border-[#D4AF37]/30 bg-gradient-to-r from-[#0F1E3A] via-[#0F172A] to-[#0B162C] p-5 sm:p-6 lg:flex-row lg:items-center">
           <div className="max-w-2xl">
             <h3 className="font-display text-lg font-bold tracking-tight text-[#F8FAFC] sm:text-xl">
-              Dari Pengguna AI Menjadi{' '}
-              <span className="text-[#22D3EE]">Pencipta Solusi Digital.</span>
+              Dari Pengguna Teknologi Menjadi{' '}
+              <span className="text-[#EBD077]">Pencipta Teknologi.</span>
             </h3>
             <p className="mt-1 text-xs leading-relaxed text-[#CBD5E1] sm:text-sm">
-              Bukan hanya memakai aplikasinya, Anda belajar membangun 10 proyek aplikasi nyata
-              sendiri untuk lembaga maupun peluang jasa digital.{' '}
-              <span className="font-semibold text-[#EBD077]">
-                Investasi pelatihan mulai Rp1.950.000.
-              </span>
+              Bukan sekadar mencoba demonya — pelajari cara merancang, membangun, dan
+              mempublikasikan aplikasi sesuai kebutuhan pribadi, lembaga, maupun usahamu.
             </p>
           </div>
           <a
             href="#fasilitas"
-            className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-[#22D3EE] px-5 text-xs font-bold text-[#080F1D] transition-all hover:bg-[#22D3EE]/90 sm:text-sm whitespace-nowrap"
+            className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#E5C55C] px-5 text-xs font-bold text-[#080F1D] transition-all hover:brightness-105 sm:text-sm whitespace-nowrap"
           >
-            <span>Saya Ingin Bisa Membuat Aplikasi Ini</span>
+            <span>Daftar Pelatihan Sekarang</span>
             <ArrowRight className="h-4 w-4" />
           </a>
         </div>

@@ -7,7 +7,9 @@ import type {
   HotelPhotoItem,
   NotificationSettings,
   Program,
+  ProgramDaySchedule,
   ProjectItem,
+  Registration,
   TrainerProfile,
   TrainerSectionKey,
   TrainerSectionVisibility,
@@ -21,33 +23,64 @@ import {
 } from './pricing';
 
 export const PACKAGE_LEARNING_BENEFITS: string[] = [
-  '4 hari pelatihan intensif',
-  '10 proyek aplikasi nyata',
-  'Belajar membuat aplikasi tanpa harus menguasai coding',
-  'Pengembangan keahlian AI untuk pendidikan dan bisnis',
-  'Peluang bisnis jasa pembuatan dan penjualan aplikasi',
+  '3 hari pelatihan intensif (08.00–17.00 WIB setiap hari)',
+  '10 target proyek digital lintas sektor',
+  'Praktik langsung bersama mentor berpengalaman',
+  'Ramah pemula tanpa harus menguasai coding',
+  'Siap kembangkan untuk kebutuhan pribadi, lembaga, maupun usaha',
 ];
 
+export const INITIAL_FACILITIES: string[] = [
+  '3 hari pelatihan intensif (08.00–17.00 WIB)',
+  'Ruang pelatihan di Hotel Grand Makmur Jambi',
+  'Makan siang 3 hari',
+  'Coffee break 2 kali per hari',
+  'Modul pelatihan digital',
+  'Template prompt SAKITA',
+  'Praktik 10 target proyek digital',
+  'Pendampingan langsung mentor',
+  'Sertifikat pelatihan',
+  'Akses Komunitas SAKITA (setelah verifikasi LUNAS)',
+  'Panduan pengembangan lanjutan',
+];
+
+export const ACTIVE_JAMBI_PACKAGE: TrainingPackageOption = {
+  code: 'sakita_intensive',
+  name: 'SAKITA INTENSIVE AI BOOTCAMP',
+  price: 1950000,
+  normalPrice: 2500000,
+  promoPrice: 1950000,
+  includesLodging: false,
+  lodgingShortLabel: 'Biaya tidak termasuk penginapan',
+  lodgingDetailLabel:
+    'Biaya pelatihan tidak termasuk penginapan (akomodasi diatur secara mandiri oleh peserta)',
+  highlightLabel: 'Hemat Rp550.000 (22%)',
+  ctaLabel: 'Daftar & Amankan Harga Promo',
+  accent: 'gold',
+  confirmedFacilities: INITIAL_FACILITIES,
+};
+
+/**
+ * Active + historical packages dictionary.
+ * Active NEW Jambi registrations use `sakita_intensive` exclusively.
+ * `paket_hemat` and `paket_premium` are retained strictly for reading/displaying historical participants.
+ */
 export const TRAINING_PACKAGES: Record<TrainingPackageCode, TrainingPackageOption> = {
+  sakita_intensive: ACTIVE_JAMBI_PACKAGE,
   paket_hemat: {
     code: 'paket_hemat',
     name: 'Paket Hemat',
     price: 1950000,
-    normalPrice: 3500000,
+    normalPrice: 2500000,
     promoPrice: 1950000,
     includesLodging: false,
     lodgingShortLabel: 'Tanpa fasilitas penginapan',
-    lodgingDetailLabel: 'Tanpa fasilitas penginapan hotel (akomodasi diatur secara mandiri oleh peserta)',
-    highlightLabel: 'Tanpa Penginapan',
+    lodgingDetailLabel:
+      'Tanpa fasilitas penginapan hotel (akomodasi diatur secara mandiri oleh peserta)',
+    highlightLabel: 'Tanpa Penginapan (Skema Lama)',
     ctaLabel: 'Pilih Paket Hemat',
     accent: 'cyan',
-    confirmedFacilities: [
-      'Makan selama pelatihan',
-      'Snack & coffee break',
-      'Modul pelatihan terstruktur',
-      'Pendampingan intensif selama pelatihan',
-      'Akses Komunitas Sekolah AI Kita (setelah verifikasi LUNAS)',
-    ],
+    confirmedFacilities: INITIAL_FACILITIES,
   },
   paket_premium: {
     code: 'paket_premium',
@@ -56,34 +89,114 @@ export const TRAINING_PACKAGES: Record<TrainingPackageCode, TrainingPackageOptio
     normalPrice: 3500000,
     promoPrice: 2700000,
     includesLodging: true,
-    lodgingShortLabel: 'Dengan fasilitas penginapan',
-    lodgingDetailLabel: 'Termasuk fasilitas penginapan di Hotel Grand Makmur, Jambi selama pelatihan',
-    highlightLabel: 'Termasuk Penginapan Hotel',
+    lodgingShortLabel: 'Dengan fasilitas penginapan (Skema Lama)',
+    lodgingDetailLabel:
+      'Termasuk fasilitas penginapan di Hotel Grand Makmur, Jambi (skema pendaftaran sebelumnya — perlu konfirmasi admin)',
+    highlightLabel: 'Termasuk Penginapan (Skema Lama)',
     ctaLabel: 'Pilih Paket Premium',
     accent: 'gold',
     confirmedFacilities: [
-      'Menginap di Hotel Grand Makmur, Jambi selama pelatihan',
-      'Makan selama pelatihan',
-      'Snack & coffee break',
-      'Modul pelatihan terstruktur',
-      'Pendampingan intensif selama pelatihan',
-      'Akses Komunitas Sekolah AI Kita (setelah verifikasi LUNAS)',
+      'Menginap di Hotel Grand Makmur, Jambi (hak skema pendaftaran lama)',
+      ...INITIAL_FACILITIES,
     ],
   },
 };
 
-export const TRAINING_PACKAGE_LIST: TrainingPackageOption[] = [
-  TRAINING_PACKAGES.paket_hemat,
-  TRAINING_PACKAGES.paket_premium,
+export const TRAINING_PACKAGE_LIST: TrainingPackageOption[] = [ACTIVE_JAMBI_PACKAGE];
+
+export const PROFESSION_OPTIONS: string[] = [
+  'Pengusaha / Pemilik UMKM',
+  'Guru / Pendidik',
+  'Kepala Sekolah',
+  'Pimpinan / Pengurus Pesantren',
+  'Pengelola Yayasan / Lembaga Pendidikan',
+  'Operator / Admin Sekolah',
+  'Aparatur Sipil Negara (ASN)',
+  'Kepala Desa / Perangkat Desa',
+  'Karyawan Swasta',
+  'Staf Perkantoran / Administrasi',
+  'Freelancer',
+  'Content Creator',
+  'Digital Marketer',
+  'Konsultan / Trainer',
+  'Mahasiswa',
+  'Pelajar SMA/SMK/MA',
+  'Ibu Rumah Tangga',
+  'Pencari Kerja / Fresh Graduate',
+  'Profesional / Praktisi',
+  'Lainnya',
+];
+
+export const INFO_SOURCE_OPTIONS: string[] = [
+  'Instagram',
+  'Facebook / Meta Ads',
+  'WhatsApp / Grup Komunitas',
+  'TikTok',
+  'YouTube',
+  'Rekomendasi Teman / Rekan',
+  'Pencarian Google',
+  'Lainnya',
+];
+
+export const DAILY_SESSION_TIMETABLE: Array<{ time: string; title: string; type: 'session' | 'break' }> = [
+  { time: '08.00–10.00 WIB', title: 'Sesi I — Materi Inti & Demonstrasi Praktik', type: 'session' },
+  { time: '10.00–10.15 WIB', title: 'Coffee Break I', type: 'break' },
+  { time: '10.15–12.00 WIB', title: 'Sesi II — Praktik Terbimbing', type: 'session' },
+  { time: '12.00–13.00 WIB', title: 'Makan Siang, Shalat & Istirahat', type: 'break' },
+  { time: '13.00–15.00 WIB', title: 'Sesi III — Pengembangan Proyek & Studi Kasus', type: 'session' },
+  { time: '15.00–15.30 WIB', title: 'Coffee Break II & Shalat Ashar', type: 'break' },
+  { time: '15.30–17.00 WIB', title: 'Praktik Lanjutan, Review & Evaluasi Harian', type: 'session' },
+];
+
+export const INITIAL_JAMBI_DAY_SCHEDULES: ProgramDaySchedule[] = [
+  {
+    dayLabel: 'Hari 1',
+    dateNote: 'Senin, 28 Desember 2026 · 08.00–17.00 WIB',
+    focusTitle: 'AI FOUNDATION & WEBSITE CREATION',
+    summary:
+      'Membangun fondasi cara berpikir berbasis AI, menyusun prompt terstruktur, hingga merancang website profesional dan landing page marketing siap uji coba.',
+    highlights: [
+      'Pemahaman ekosistem AI modern & cara kerja AI-assisted development',
+      'Prompt engineering terstruktur untuk merancang fitur & tampilan aplikasi',
+      'Praktik pembuatan Website Profesional & Landing Page Marketing',
+      'Review langsung desain, struktur copy, dan responsivitas mobile',
+    ],
+  },
+  {
+    dayLabel: 'Hari 2',
+    dateNote: 'Selasa, 29 Desember 2026 · 08.00–17.00 WIB',
+    focusTitle: 'AI APPLICATION DEVELOPMENT',
+    summary:
+      'Praktik intensif membangun aplikasi fungsional lengkap dengan alur data, formulir, dashboard, dan simulasi penggunaan untuk bisnis, pendidikan, dan administrasi.',
+    highlights: [
+      'Eksplorasi arsitektur aplikasi lintas sektor (UMKM, sekolah/pesantren, kantor & desa)',
+      'Praktik membangun aplikasi kasir/inventaris, absensi, keuangan/SPP, CBT, & dashboard',
+      'Integrasi alur database, peran pengguna, serta keamanan data dasar',
+      'Debugging bersama mentor & penyempurnaan fitur sesuai studi kasus peserta',
+    ],
+  },
+  {
+    dayLabel: 'Hari 3',
+    dateNote: 'Rabu, 30 Desember 2026 · 08.00–17.00 WIB',
+    focusTitle: 'DEPLOYMENT & DIGITAL BUSINESS',
+    summary:
+      'Mempublikasikan aplikasi ke internet agar dapat diakses publik, merancang proyek custom sesuai profesimu, dan memetakan peluang pemanfaatan serta layanan digital.',
+    highlights: [
+      'Praktik deployment & publikasi aplikasi/website online (termasuk pengaturan domain)',
+      'Perancangan Custom Application sesuai ide, profesi, atau usaha masing-masing peserta',
+      'Pemetaan biaya operasional domain/hosting/AI secara realistis & transparan',
+      'Strategi pemanfaatan karya digital, portofolio, presentasi akhir & sertifikasi',
+    ],
+  },
 ];
 
 export const PROGRAM_CATEGORIES: string[] = [
+  'Umum & Profesional',
   'Pendidikan & Pesantren',
   'Guru & Tenaga Pendidik',
   'Bisnis & UMKM',
   'Pemerintahan & Pelayanan Publik',
   'Konten & Kreatif AI',
-  'Umum & Profesional',
 ];
 
 export const PROGRAM_EVENT_TYPES: string[] = [
@@ -98,6 +211,36 @@ export function isValidTrainingPackageCode(value: unknown): value is TrainingPac
   return typeof value === 'string' && /^[a-z0-9_-]{2,40}$/.test(value.trim());
 }
 
+export function isLegacyFlagshipPackages(packages?: TrainingPackageOption[]): boolean {
+  if (!Array.isArray(packages) || packages.length === 0) return false;
+  const codes = packages.map((pkg) => pkg.code);
+  return (
+    !codes.includes('sakita_intensive') &&
+    codes.every((code) => code === 'paket_hemat' || code === 'paket_premium')
+  );
+}
+
+/**
+ * Identifies historical Jambi participants registered under the previous 4-day / 2-package (with/without lodging)
+ * offering so Admin can proactively follow up without altering historical paid amounts or rights.
+ */
+export function isAffectedLegacyJambiParticipant(
+  record: Pick<
+    Registration,
+    'programId' | 'packageCode' | 'includesLodging' | 'amount' | 'registrationStatus'
+  >,
+): boolean {
+  if (record.programId !== DEFAULT_PROGRAM.id) return false;
+  if (record.registrationStatus === 'cancelled') return false;
+  return (
+    record.packageCode === 'paket_hemat' ||
+    record.packageCode === 'paket_premium' ||
+    !record.packageCode ||
+    record.includesLodging === true ||
+    Number(record.amount) === 2700000
+  );
+}
+
 export function getTrainingPackageByCode(
   code?: string | null,
   program?: Program | null,
@@ -108,6 +251,7 @@ export function getTrainingPackageByCode(
     const found = programPackages.find((pkg) => pkg.code === code);
     if (found) return found;
   }
+  if (code === 'sakita_intensive') return TRAINING_PACKAGES.sakita_intensive;
   if (code === 'paket_hemat') return TRAINING_PACKAGES.paket_hemat;
   if (code === 'paket_premium') return TRAINING_PACKAGES.paket_premium;
   return null;
@@ -116,24 +260,8 @@ export function getTrainingPackageByCode(
 export function getProgramPackages(program?: Program | null): TrainingPackageOption[] {
   if (!program) return TRAINING_PACKAGE_LIST;
   if (Array.isArray(program.packages) && program.packages.length > 0) {
-    // Hydrate flagship Jambi Firestore packages if normalPrice/promoPrice haven't been saved yet
-    if (program.id === DEFAULT_PROGRAM.id) {
-      return program.packages.map((pkg) => {
-        const canonical = TRAINING_PACKAGES[pkg.code];
-        const normalPrice =
-          typeof pkg.normalPrice === 'number' && pkg.normalPrice > 0
-            ? pkg.normalPrice
-            : canonical?.normalPrice ?? 3500000;
-        const promoPrice =
-          typeof pkg.promoPrice === 'number' && pkg.promoPrice >= 0
-            ? pkg.promoPrice
-            : canonical?.promoPrice ?? pkg.price;
-        return {
-          ...pkg,
-          normalPrice,
-          promoPrice,
-        };
-      });
+    if (program.id === DEFAULT_PROGRAM.id && isLegacyFlagshipPackages(program.packages)) {
+      return TRAINING_PACKAGE_LIST;
     }
     return program.packages.map((pkg) => ({
       ...pkg,
@@ -147,7 +275,6 @@ export function getProgramPackages(program?: Program | null): TrainingPackageOpt
           : Math.max(0, Number(pkg.price) || 0),
     }));
   }
-  // Flagship Jambi bootcamp preserves canonical Paket Hemat & Paket Premium
   if (program.id === DEFAULT_PROGRAM.id) {
     return TRAINING_PACKAGE_LIST;
   }
@@ -220,18 +347,20 @@ export function getParticipantPackageInfo(record: {
   isLegacy: boolean;
 } {
   const matched =
-    record.packageCode === 'paket_hemat'
-      ? TRAINING_PACKAGES.paket_hemat
-      : record.packageCode === 'paket_premium'
-        ? TRAINING_PACKAGES.paket_premium
-        : null;
+    record.packageCode === 'sakita_intensive'
+      ? TRAINING_PACKAGES.sakita_intensive
+      : record.packageCode === 'paket_hemat'
+        ? TRAINING_PACKAGES.paket_hemat
+        : record.packageCode === 'paket_premium'
+          ? TRAINING_PACKAGES.paket_premium
+          : null;
   if (matched) {
     return {
       code: matched.code,
       label: record.packageName?.trim() || matched.name,
       lodgingShortLabel: matched.lodgingShortLabel,
       lodgingDetailLabel: matched.lodgingDetailLabel,
-      isLegacy: false,
+      isLegacy: matched.code === 'paket_hemat' || matched.code === 'paket_premium',
     };
   }
   const hasExplicitLodging = typeof record.includesLodging === 'boolean';
@@ -272,185 +401,172 @@ export function getParticipantPackageInfo(record: {
 export const INITIAL_PROJECTS: ProjectItem[] = [
   {
     number: '01',
-    icon: 'UserPlus',
-    title: 'Sistem PPDB Online',
-    description: 'Pendaftaran siswa baru dan pengelolaan data calon siswa secara terstruktur.',
-    benefit: 'Mempercepat proses penerimaan santri/siswa tanpa tumpukan berkas fisik.',
+    icon: 'Globe',
+    title: 'Website Profesional',
+    description:
+      'Membangun website profil profesional untuk personal branding, perusahaan, bisnis, maupun lembaga secara responsif.',
+    benefit: 'Menghadirkan identitas digital yang kredibel dan mudah ditemukan calon klien atau masyarakat.',
   },
   {
     number: '02',
-    icon: 'Wallet',
-    title: 'Sistem Keuangan & SPP Otomatis',
-    description: 'Pencatatan pembayaran SPP, tunggakan, dan penyusunan laporan keuangan berkala.',
-    benefit: 'Transparansi arus kas lembaga dan kemudahan rekonsiliasi bagi bendahara.',
+    icon: 'Rocket',
+    title: 'Landing Page Marketing',
+    description:
+      'Merancang halaman penawaran produk, jasa, atau event dengan struktur copywriting dan tombol konversi yang jelas.',
+    benefit: 'Membantu promosi produk, pendaftaran acara, dan kampanye pemasaran lebih terarah.',
   },
   {
     number: '03',
-    icon: 'BookOpen',
-    title: 'Sistem Akademik, Nilai & Rapor',
-    description: 'Pengelolaan nilai harian, ujian, dan penyusunan rapor perkembangan akademik siswa.',
-    benefit: 'Menghemat waktu rekapitulasi guru dan meminimalkan kesalahan input nilai.',
+    icon: 'GraduationCap',
+    title: 'Aplikasi Manajemen Sekolah & Pesantren',
+    description:
+      'Membangun fondasi sistem PPDB online, data siswa/santri, akademik, hingga pengelolaan kegiatan lembaga pendidikan.',
+    benefit: 'Mendukung digitalisasi sekolah dan pesantren secara mandiri sesuai kebutuhan lembaga.',
   },
   {
     number: '04',
-    icon: 'ClipboardCheck',
-    title: 'Ujian Online (CBT)',
-    description: 'Pembuatan bank soal, pelaksanaan ujian digital, dan rekap hasil evaluasi otomatis.',
-    benefit: 'Pelaksanaan ujian lebih efisien, hemat kertas, dan penilaian instan.',
+    icon: 'Wallet',
+    title: 'Aplikasi Keuangan & SPP',
+    description:
+      'Sistem pencatatan pembayaran, tagihan rutin, pemasukan, pengeluaran, serta rekap laporan keuangan terstruktur.',
+    benefit: 'Memudahkan transparansi arus kas dan meminimalkan kesalahan pencatatan manual.',
   },
   {
     number: '05',
-    icon: 'CalendarCheck',
-    title: 'Absensi Digital',
-    description: 'Pencatatan kehadiran harian siswa, santri, dan guru dalam satu basis data.',
-    benefit: 'Memantau kedisiplinan harian dan rekap kehadiran bulanan secara cepat.',
+    icon: 'ClipboardCheck',
+    title: 'Aplikasi Ujian Online (CBT)',
+    description:
+      'Platform pembuatan bank soal, pelaksanaan ujian berbasis perangkat digital, penghitungan waktu, dan rekap skor.',
+    benefit: 'Evaluasi belajar atau tes seleksi menjadi lebih praktis, hemat kertas, dan cepat dinilai.',
   },
   {
     number: '06',
-    icon: 'BookMarked',
-    title: "Sistem Tahfidz Al-Qur'an",
-    description: "Monitoring setoran hafalan, muraja'ah, dan capaian juz setiap santri.",
-    benefit: 'Pengasuh dan wali santri dapat memantau perkembangan hafalan secara akurat.',
+    icon: 'Store',
+    title: 'Aplikasi Kasir & Inventaris UMKM',
+    description:
+      'Aplikasi kasir (Point of Sale), pencatatan transaksi harian, manajemen produk, stok barang, dan ringkasan penjualan.',
+    benefit: 'Membantu pelaku UMKM mengelola penjualan dan stok secara rapi dan terukur.',
   },
   {
     number: '07',
-    icon: 'Building2',
-    title: 'Manajemen Asrama & Perizinan',
-    description: 'Pengelolaan kamar, aktivitas asrama, dan riwayat perizinan keluar-masuk santri.',
-    benefit: 'Tertib administrasi kepengasuhan dan keamanan pencatatan izin pulang santri.',
+    icon: 'CalendarCheck',
+    title: 'Aplikasi Absensi Digital',
+    description:
+      'Sistem pencatatan kehadiran harian untuk tim kerja, karyawan, pegawai, guru, maupun siswa dalam satu basis data.',
+    benefit: 'Rekap kehadiran harian dan bulanan tersedia cepat tanpa rekap kertas berulang.',
   },
   {
     number: '08',
-    icon: 'Utensils',
-    title: 'Sistem Layanan Makan Santri',
-    description: 'Pengelolaan jadwal dapur, kuota porsi, dan layanan distribusi konsumsi harian.',
-    benefit: 'Perencanaan logistik dapur lebih terukur dan mengurangi pemborosan anggaran.',
+    icon: 'Landmark',
+    title: 'Aplikasi Smart Desa & Administrasi',
+    description:
+      'Solusi administrasi kependudukan, pengarsipan surat, dan pelayanan masyarakat untuk desa atau instansi perkantoran.',
+    benefit: 'Mempercepat layanan administrasi publik agar lebih tertib, terdokumentasi, dan transparan.',
   },
   {
     number: '09',
     icon: 'LayoutDashboard',
-    title: 'Dashboard Pimpinan',
-    description: 'Monitoring berbagai ringkasan data lembaga pendidikan secara terpusat.',
-    benefit: 'Membantu kepala sekolah dan pimpinan mengambil keputusan berbasis data aktual.',
+    title: 'Dashboard Pimpinan & Monitoring',
+    description:
+      'Halaman ringkasan metrik, grafik kinerja, dan laporan terpusat untuk memantau operasional bisnis maupun lembaga.',
+    benefit: 'Membantu pemilik usaha dan pimpinan mengambil keputusan berbasis data yang jelas.',
   },
   {
     number: '10',
-    icon: 'Globe',
-    title: 'Website Sekolah & Pesantren',
-    description: 'Pembuatan website profil lembaga yang modern, informatif, dan responsif.',
-    benefit: 'Meningkatkan kredibilitas lembaga di hadapan orang tua dan masyarakat luas.',
+    icon: 'Sparkles',
+    title: 'Custom Application',
+    description:
+      'Merancang dan membangun prototipe aplikasi khusus sesuai ide, profesi, tantangan pekerjaan, atau peluang usahamu sendiri.',
+    benefit: 'Melatih kemandirian mengubah ide pribadi menjadi solusi digital nyata yang siap dikembangkan.',
   },
-];
-
-export const INITIAL_FACILITIES: string[] = [
-  'Menginap di hotel',
-  'Makan selama pelatihan',
-  'Snack & coffee break',
-  'Modul pelatihan terstruktur',
-  'Praktik 10 proyek aplikasi digital',
-  'Pendampingan intensif selama pelatihan',
-  'Akses Komunitas Sekolah AI Kita',
 ];
 
 export const INITIAL_FAQS: FaqItem[] = [
   {
-    question: 'Apakah harus bisa coding?',
+    question: 'Apakah harus bisa coding untuk mengikuti pelatihan ini?',
     answer:
-      'Tidak. Pelatihan ini dirancang khusus bagi pengelola sekolah dan pesantren tanpa latar belakang IT atau pengalaman coding. Peserta akan dibimbing langkah demi langkah menggunakan pendekatan berbasis AI.',
+      'Tidak. Pelatihan ini dirancang ramah pemula dan terbuka bagi peserta tanpa latar belakang IT atau pengalaman coding. Kamu akan dibimbing langkah demi langkah menggunakan pendekatan AI-assisted development.',
   },
   {
-    question: 'Siapa yang dapat mengikuti pelatihan?',
+    question: 'Apakah pelatihan ini hanya untuk sekolah dan pesantren?',
     answer:
-      'Kepala Sekolah, Pimpinan Pesantren, Ketua Yayasan, Pengelola Lembaga Pendidikan, Guru dan Ustadz/Ustadzah, serta Operator dan Tenaga Administrasi lembaga pendidikan.',
+      'Tidak. Sekolah dan pesantren tetap menjadi salah satu sektor unggulan SAKITA, namun pelatihan ini terbuka untuk semua kalangan dan profesi—termasuk pengusaha, pemilik UMKM, guru, ASN, perangkat desa, karyawan, freelancer, content creator, mahasiswa, pelajar, dan masyarakat umum.',
   },
   {
-    question: 'Apa saja yang termasuk dalam biaya pelatihan?',
+    question: 'Apa saja yang akan dipelajari selama 3 hari pelatihan?',
     answer:
-      'Tersedia dua pilihan paket dengan materi dan kualitas pembelajaran yang sama (4 hari pelatihan intensif, 10 proyek aplikasi nyata, modul pelatihan, makan & snack selama pelatihan, pendampingan intensif, serta akses Komunitas Sekolah AI Kita setelah verifikasi LUNAS): Paket Hemat Rp1.950.000 (tanpa fasilitas penginapan) dan Paket Premium Rp2.700.000 (termasuk fasilitas penginapan di Hotel Grand Makmur, Jambi).',
+      'Hari 1 berfokus pada AI Foundation & Website Creation (pembuatan website profesional dan landing page), Hari 2 pada AI Application Development (praktik membangun aplikasi lintas sektor dan alur data), serta Hari 3 pada Deployment & Digital Business (publikasi online, custom application, dan pemetaan peluang digital).',
   },
   {
-    question: 'Bagaimana cara mendaftar?',
+    question: 'Apakah 10 proyek digital tersebut semuanya selesai sempurna dalam 3 hari?',
     answer:
-      'Klik tombol "Daftar Sekarang", lengkapi biodata peserta dan lembaga pada formulir pendaftaran, konfirmasi data untuk mendapatkan nomor registrasi resmi, lalu lanjutkan ke tahap transfer dan unggah bukti pembayaran.',
+      'Sepuluh proyek digital tersebut merupakan target praktik dan eksplorasi selama pelatihan—bukan janji bahwa seluruh sistem kompleks selesai 100% sempurna dalam 3 hari. Fokus utama SAKITA adalah memastikan kamu memahami alur kerja, struktur, dan metode pengembangannya agar mampu melanjutkan serta memodifikasi aplikasi secara mandiri setelah pelatihan.',
   },
   {
-    question: 'Bagaimana cara melakukan pembayaran?',
+    question: 'Kapan dan di mana pelatihan Jambi dilaksanakan?',
     answer:
-      'Pembayaran dilakukan melalui transfer bank langsung ke rekening resmi yang ditampilkan pada langkah pembayaran. Setelah transfer, unggah bukti transfer (JPG, PNG, atau PDF maks. 5 MB) agar tim kami dapat melakukan verifikasi.',
+      'SAKITA Intensive AI Bootcamp dilaksanakan selama 3 hari pada 28–30 Desember 2026 (Senin–Rabu), pukul 08.00–17.00 WIB setiap hari, bertempat di Hotel Grand Makmur Jambi.',
   },
   {
-    question: 'Bagaimana cara bergabung dengan komunitas?',
+    question: 'Berapa biaya pelatihan dan kapan batas harga promo Early Bird?',
     answer:
-      'Tautan undangan resmi Komunitas Sekolah AI Kita (SAKITA) akan terbuka secara otomatis pada halaman status pendaftaran Anda setelah pembayaran diverifikasi dan berstatus LUNAS oleh admin SAKITA.',
+      'Biaya pelatihan tersedia dalam satu paket tunggal: harga promo Early Bird Rp1.950.000 (hemat Rp550.000 atau 22%) yang berlaku hingga 17 Desember 2026 pukul 23.59 WIB. Mulai 18 Desember 2026 pukul 00.00 WIB, berlaku harga normal Rp2.500.000.',
   },
   {
-    question: 'Apakah setelah pelatihan saya bisa membuat dan menjual aplikasi sendiri?',
+    question: 'Apakah biaya pelatihan sudah termasuk penginapan hotel?',
     answer:
-      'Ya. Fokus utama pelatihan SAKITA adalah kemandirian praktik. Anda dibimbing menguasai alur perancangan hingga pembuatan aplikasi berbasis AI sehingga mampu membangun sistem untuk lembaga sendiri maupun mengeksplorasi peluang jasa dan produk aplikasi digital.',
+      'Tidak. Biaya pelatihan tidak termasuk penginapan hotel agar biaya tetap lebih terjangkau dan fleksibel. Peserta dari luar kota dapat mengatur akomodasi secara mandiri sesuai preferensi.',
   },
   {
-    question: 'Bagaimana mengetahui status pembayaran?',
+    question: 'Apa saja fasilitas yang didapatkan peserta?',
     answer:
-      'Simpan tautan status pribadi dan bukti pendaftaran yang diberikan setelah mendaftar. Anda dapat memantau status verifikasi (Menunggu Verifikasi hingga Lunas) melalui halaman status peserta, dan tim admin juga akan menginformasikan setelah verifikasi selesai.',
+      'Peserta mendapatkan 3 hari pelatihan intensif (08.00–17.00 WIB), ruang pelatihan di Hotel Grand Makmur Jambi, makan siang 3 hari, coffee break 2 kali per hari, modul pelatihan digital, template prompt SAKITA, praktik 10 target proyek digital, pendampingan langsung mentor, sertifikat pelatihan, akses Komunitas SAKITA (setelah verifikasi LUNAS), dan panduan pengembangan lanjutan.',
   },
   {
-    question: 'Apakah peserta wajib membawa laptop?',
-    answer: '',
+    question: 'Apakah pendaftaran tanpa pembayaran sudah mengunci harga promo?',
+    answer:
+      'Tidak. Harga promo Early Bird Rp1.950.000 hanya berlaku bagi peserta yang menyelesaikan pembayaran paling lambat 17 Desember 2026 pukul 23.59 WIB. Jika pembayaran dilakukan setelah batas tersebut, sistem akan menerapkan harga normal Rp2.500.000.',
   },
   {
-    question: 'Apakah peserta harus memiliki akun AI berbayar?',
-    answer: '',
+    question: 'Apakah peserta wajib membawa laptop sendiri?',
+    answer:
+      'Ya, peserta sangat disarankan membawa laptop pribadi beserta charger agar dapat langsung mempraktikkan setiap sesi pembuatan website dan aplikasi selama 3 hari pelatihan.',
   },
   {
-    question: 'Apakah peserta dapat mengikuti pelatihan meskipun belum pernah menggunakan AI?',
-    answer: '',
+    question: 'Apakah aplikasi yang dibuat bisa berjalan gratis selamanya tanpa biaya?',
+    answer:
+      'Tidak selalu. Sebagian layanan menyediakan kuota gratis untuk tahap belajar dan uji coba, namun untuk penggunaan profesional atau skala besar tetap dapat memerlukan biaya operasional seperti nama domain, hosting, database, atau layanan AI dari penyedia masing-masing. Semua hal ini akan dijelaskan secara transparan saat pelatihan.',
   },
   {
-    question: 'Apakah aplikasi dapat dikembangkan kembali setelah pelatihan?',
-    answer: '',
+    question: 'Apakah pelatihan ini menjamin penghasilan tertentu setelah lulus?',
+    answer:
+      'SAKITA tidak menjanjikan penghasilan pasti. Keterampilan membuat aplikasi dan website dengan AI membuka banyak peluang produktivitas maupun usaha digital, namun hasil akhir sangat bergantung pada latihan, konsistensi, eksekusi, dan strategi masing-masing peserta.',
   },
   {
-    question: 'Apakah aplikasi membutuhkan biaya domain, hosting, atau layanan AI?',
-    answer: '',
-  },
-  {
-    question: 'Apakah aplikasi hasil pengembangan peserta dapat dijual?',
-    answer: '',
-  },
-  {
-    question: 'Apakah ada pendampingan setelah pelatihan?',
-    answer: '',
-  },
-  {
-    question: 'Bagaimana ketentuan pembatalan pendaftaran?',
-    answer: '',
+    question: 'Bagaimana cara mendaftar dan mengakses Komunitas SAKITA?',
+    answer:
+      'Klik tombol "Daftar Pelatihan Sekarang", isi formulir singkat, lakukan transfer ke rekening resmi yang tertera, lalu unggah bukti transfer. Setelah pembayaran diverifikasi dan berstatus LUNAS oleh admin, akses resmi Komunitas SAKITA akan otomatis terbuka pada halaman status pendaftaranmu.',
   },
 ];
 
 export const ADDITIONAL_ADMIN_FAQ_QUESTIONS: string[] = [
-  'Apakah peserta wajib membawa laptop?',
   'Apakah peserta harus memiliki akun AI berbayar?',
-  'Apakah peserta dapat mengikuti pelatihan meskipun belum pernah menggunakan AI?',
-  'Apakah aplikasi dapat dikembangkan kembali setelah pelatihan?',
-  'Apakah aplikasi membutuhkan biaya domain, hosting, atau layanan AI?',
-  'Apakah aplikasi hasil pengembangan peserta dapat dijual?',
-  'Apakah ada pendampingan setelah pelatihan?',
-  'Bagaimana ketentuan pembatalan pendaftaran?',
+  'Bagaimana ketentuan pembatalan atau pengalihan peserta?',
 ];
 
 export const DEFAULT_PROGRAM: Program = {
   id: 'sakita-2026-batch-1',
   slug: 'kelas-intensif-ai-sekolah-pesantren-2026',
-  name: 'Kelas Intensif AI untuk Pengelolaan Sekolah & Pesantren',
-  batchLabel: 'INTENSIVE AI BOOTCAMP 2026',
+  name: 'SAKITA INTENSIVE AI BOOTCAMP',
+  batchLabel: 'SAKITA INTENSIVE AI BOOTCAMP · JAMBI',
   description:
-    'Pelatihan praktik intensif 4 hari untuk membimbing pengelola sekolah dan pesantren membangun 10 proyek aplikasi digital lembaga dengan bantuan AI tanpa harus bisa coding.',
-  dateLabel: '28–31 Desember 2026',
+    'Pelatihan praktik intensif 3 hari untuk membimbing siapa pun—dari pengusaha, guru, pegawai, mahasiswa hingga masyarakat umum—menciptakan aplikasi, website, dan landing page dengan AI tanpa harus bisa coding.',
+  dateLabel: '28–30 Desember 2026',
   startDateIso: '2026-12-28T08:00:00+07:00',
-  endDateIso: '2026-12-31T17:00:00+07:00',
-  durationLabel: '4 Hari Pelatihan Intensif',
-  location: 'Hotel Grand Makmur, Jambi',
-  price: 2700000,
+  endDateIso: '2026-12-30T17:00:00+07:00',
+  durationLabel: '3 Hari · 08.00–17.00 WIB',
+  location: 'Hotel Grand Makmur Jambi',
+  price: 2500000,
   quota: 30,
   confirmedCount: 0,
   reservedCount: 0,
@@ -458,17 +574,21 @@ export const DEFAULT_PROGRAM: Program = {
   registrationSeq: 0,
   reservationHours: 48,
   projectCount: 10,
-  targetRevenue: 81000000,
+  targetRevenue: 75000000,
   status: 'open',
   isFeatured: true,
-  category: 'Pendidikan & Pesantren',
+  category: 'Umum & Profesional',
   format: 'offline',
   eventType: 'Bootcamp Intensif',
   mentorIds: ['ahmad-mahbubi-an', 'bunda-yasir'],
   packages: TRAINING_PACKAGE_LIST,
+  daySchedules: INITIAL_JAMBI_DAY_SCHEDULES,
   promoConfig: DEFAULT_JAMBI_PROMO_CONFIG,
   facilities: INITIAL_FACILITIES,
   curriculum: INITIAL_PROJECTS,
+  seoTitle: 'SEKOLAH AI KITA | Pelatihan Membuat Aplikasi dan Website dengan AI Tanpa Coding',
+  seoDescription:
+    'Belajar membuat aplikasi, website dan landing page menggunakan AI bersama SEKOLAH AI KITA. Terbuka untuk pengusaha, guru, sekolah, pesantren, pegawai, mahasiswa dan masyarakat umum.',
 };
 
 export const OFFICIAL_SAKITA_LOGO =
@@ -478,44 +598,41 @@ export const OFFICIAL_SAKITA_WHATSAPP = '0851-2163-4560';
 export const OFFICIAL_SAKITA_WHATSAPP_RAW = '085121634560';
 export const OFFICIAL_SAKITA_COMMUNITY_URL =
   'https://chat.whatsapp.com/JSmbDkfooS1EadYZ6ngfXx';
+export const OFFICIAL_JAMBI_WA_MESSAGE =
+  "Assalamu'alaikum, saya tertarik mengikuti SAKITA Intensive AI Bootcamp tanggal 28–30 Desember 2026 di Jambi. Mohon informasi pendaftarannya.";
 
 export const OFFICIAL_HOTEL_GALLERY: HotelPhotoItem[] = [
   {
     url: '/assets/aistudio/PHOTO-2026-11-19-10-50-09_acd15e60.jpg',
-    caption: 'Ruang Pelatihan Utama — Hotel Grand Makmur, Jambi',
-  },
-  {
-    url: '/assets/aistudio/d5ced111992a35765af48f1e5f11f16a_c491e5c8.jpg',
-    caption: 'Kamar Akomodasi Peserta — Hotel Grand Makmur, Jambi',
+    caption: 'Ruang Pelatihan Utama — Hotel Grand Makmur Jambi',
   },
   {
     url: '/assets/aistudio/87efc704f682a14b2d84e2e0972ae18e_944e7013.jpg',
-    caption: 'Restoran & Area Makan Peserta — Hotel Grand Makmur, Jambi',
+    caption: 'Restoran & Area Makan Siang Peserta — Hotel Grand Makmur Jambi',
   },
   {
     url: '/assets/aistudio/0222o12000mwfyd963445_W_750_1624_R5_21faca3c.jpg',
-    caption: 'Fasilitas Kolam Renang — Hotel Grand Makmur, Jambi',
+    caption: 'Area Lingkungan & Fasilitas Hotel Grand Makmur Jambi',
   },
 ];
 
 export const DEFAULT_WEBSITE_SETTINGS: WebsiteSettings = {
   brandName: 'SAKITA',
   brandSubtitle: 'SEKOLAH AI KITA',
-  tagline: 'Belajar AI, Bangun Aplikasi Sendiri, dan Buka Peluang Penghasilan Baru.',
+  tagline: 'Belajar. Berkarya. Menghasilkan.',
   logoUrl: OFFICIAL_SAKITA_LOGO,
-  heroEyebrow: 'INTENSIVE AI BOOTCAMP 2026',
-  heroHeadline: 'Bangun Aplikasi Sendiri dengan AI.\nTanpa Harus Bisa Coding.',
-  heroSubheadline:
-    'Digitalisasikan sekolah dan pesantren Anda, kuasai keterampilan masa depan, dan buka peluang penghasilan baru.',
+  heroEyebrow: 'SAKITA INTENSIVE AI BOOTCAMP · JAMBI',
+  heroHeadline: 'Apa Pun Profesimu, Kini Kamu Bisa Membuat Aplikasi Sendiri.',
+  heroSubheadline: 'Tanpa Harus Bisa Coding.',
   heroDescription:
-    'Pelatihan praktik intensif 4 hari di Hotel Grand Makmur, Jambi. Anda dibimbing langkah demi langkah membangun 10 proyek aplikasi digital—mulai dari PPDB, SPP, absensi, rapor, hingga sistem tahfidz—agar mampu mendigitalisasi lembaga secara mandiri sekaligus membuka peluang usaha digital di era AI.',
+    'Kuasai AI untuk menciptakan aplikasi, website, landing page dan berbagai solusi digital untuk kebutuhan pribadi, pendidikan, pekerjaan, bisnis maupun peluang usaha baru.',
   bannerUrl: '',
   whatsappNumber: OFFICIAL_SAKITA_WHATSAPP,
   contactEmail: '',
   privacyPolicy:
-    'Sekolah AI Kita (SAKITA) menghormati privasi data setiap calon peserta. Data biodata, kontak WhatsApp, email, informasi lembaga, dan bukti pembayaran yang Anda kirimkan hanya digunakan untuk keperluan administrasi pendaftaran, verifikasi pembayaran, komunikasi persiapan pelatihan, serta penerbitan e-tiket dan sertifikat pelatihan.\n\nData peserta disimpan dengan akses terbatas khusus administrator berwenang dan tidak diperjualbelikan atau dibagikan kepada pihak ketiga tanpa persetujuan peserta. Bukti transfer disimpan secara privat dan tunduk pada kebijakan retensi data internal setelah program selesai.',
+    'Sekolah AI Kita (SAKITA) menghormati privasi data setiap calon peserta. Data biodata, kontak WhatsApp, email, profesi, informasi usaha/instansi (opsional), dan bukti pembayaran yang kamu kirimkan hanya digunakan untuk keperluan administrasi pendaftaran, verifikasi pembayaran, komunikasi persiapan pelatihan, serta penerbitan e-tiket dan sertifikat pelatihan.\n\nData peserta disimpan dengan akses terbatas khusus administrator berwenang dan tidak diperjualbelikan atau dibagikan kepada pihak ketiga tanpa persetujuan peserta. Bukti transfer disimpan secara privat dan tunduk pada kebijakan retensi data internal setelah program selesai.',
   termsConditions:
-    '1. Pendaftaran dianggap tercatat setelah peserta melengkapi formulir dan memperoleh nomor registrasi resmi SAKITA.\n2. Kursi pelatihan ditahan sementara setelah peserta mengunggah bukti transfer sesuai masa reservasi yang berlaku hingga diverifikasi oleh tim admin.\n3. Status peserta berubah menjadi LUNAS hanya setelah pembayaran diverifikasi secara resmi oleh administrator SAKITA.\n4. Peserta disarankan membawa laptop pribadi untuk keperluan praktik langsung selama 4 hari pelatihan.\n5. Pelatihan berfokus pada praktik membangun prototipe dan fondasi 10 proyek aplikasi digital yang selanjutnya dapat terus dikembangkan sesuai kebutuhan masing-masing lembaga pendidikan.\n6. Ketentuan pembatalan, penjadwalan ulang, atau pengalihan peserta dapat dikonsultasikan langsung dengan admin melalui kontak resmi SAKITA.',
+    '1. Pendaftaran tercatat setelah peserta melengkapi formulir dan memperoleh nomor registrasi resmi SAKITA.\n2. Harga promo Early Bird Rp1.950.000 berlaku bagi peserta yang menyelesaikan pembayaran paling lambat 17 Desember 2026 pukul 23.59 WIB. Pendaftaran tanpa pembayaran tidak mengunci harga promo.\n3. Mulai 18 Desember 2026 pukul 00.00 WIB berlaku harga normal Rp2.500.000.\n4. Biaya pelatihan tidak termasuk penginapan hotel. Akomodasi diatur secara mandiri oleh peserta.\n5. Status peserta berubah menjadi LUNAS hanya setelah bukti transfer diverifikasi resmi oleh administrator SAKITA.\n6. Peserta disarankan membawa laptop pribadi selama 3 hari pelatihan (28–30 Desember 2026, 08.00–17.00 WIB).\n7. Sepuluh proyek digital merupakan target praktik dan eksplorasi agar peserta menguasai alur pengembangan mandiri. Penggunaan lanjutan dapat memerlukan biaya domain, hosting, database, atau layanan AI dari penyedia terkait. SAKITA tidak menjanjikan penghasilan pasti.',
   mentor: {
     enabled: false,
     name: '',
@@ -714,12 +831,12 @@ export const DEFAULT_SECOND_TRAINER: TrainerProfile = {
   roleBadge: 'AI MENTOR & PRACTITIONER',
   fullName: 'BUNDA YASIR, S.Kom.',
   titlePrimary: 'AI Mentor & Practitioner',
-  titleSecondary: 'Praktisi AI & Lulusan Sistem Informasi',
-  pillarsLabel: 'Artificial Intelligence • Sistem Informasi • Solusi Digital',
+  titleSecondary: 'Praktisi AI dengan latar belakang pendidikan komputer.',
+  pillarsLabel: 'Artificial Intelligence • Pendidikan Komputer • Solusi Digital',
   photoUrl: '',
   headline: 'Pemanfaatan Teknologi AI untuk Pengembangan Aplikasi dan Solusi Digital.',
-  subheadline: 'Praktisi AI berlatar belakang Sistem Informasi.',
-  bio: 'Berlatar belakang pendidikan Sistem Informasi dan merupakan praktisi AI yang berfokus pada pemanfaatan teknologi AI dalam pengembangan aplikasi dan solusi digital.',
+  subheadline: 'Praktisi AI dengan latar belakang pendidikan komputer.',
+  bio: 'Berlatar belakang pendidikan komputer dan merupakan praktisi AI yang berfokus pada pemanfaatan teknologi AI dalam pengembangan aplikasi dan solusi digital.',
   expertiseTitle: 'Areas of Expertise',
   expertiseSubtitle: 'Bidang Fokus',
   expertise: [],

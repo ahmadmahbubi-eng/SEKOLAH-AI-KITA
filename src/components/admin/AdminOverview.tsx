@@ -12,6 +12,7 @@ import {
   YAxis,
 } from 'recharts';
 import {
+  AlertTriangle,
   BedDouble,
   CheckCircle2,
   Clock,
@@ -22,7 +23,10 @@ import {
   Wallet,
   XCircle,
 } from 'lucide-react';
-import { getParticipantPackageInfo } from '../../lib/defaults';
+import {
+  getParticipantPackageInfo,
+  isAffectedLegacyJambiParticipant,
+} from '../../lib/defaults';
 import { computeRemainingSeats, formatRupiah, formatTimestampID, getPaymentStatusMeta } from '../../lib/format';
 import type { Payment, Program, Registration } from '../../types';
 
@@ -82,9 +86,14 @@ export function AdminOverview({
     const totalReserved = activePrograms.reduce((acc, p) => acc + p.reservedCount, 0);
     const sisaKuota = computeRemainingSeats(totalQuota, totalConfirmed, totalReserved);
 
-    const paketHematCount = activeRegs.filter((r) => r.packageCode === 'paket_hemat').length;
-    const paketPremiumCount = activeRegs.filter((r) => r.packageCode === 'paket_premium').length;
-    const legacyPackageCount = activeRegs.filter((r) => !r.packageCode).length;
+    const activeSchemeCount = activeRegs.filter(
+      (r) => !isAffectedLegacyJambiParticipant(r),
+    ).length;
+    const affectedLegacyCount = activeRegs.filter((r) => isAffectedLegacyJambiParticipant(r)).length;
+    const affectedPendingCount = activeRegs.filter(
+      (r) =>
+        isAffectedLegacyJambiParticipant(r) && r.adminConfirmationStatus !== 'confirmed',
+    ).length;
     const lodgingNeededCount = activeRegs.filter((r) => r.includesLodging === true).length;
 
     const totalRegistrationValue = activeRegs.reduce((acc, r) => acc + Number(r.amount || 0), 0);
@@ -95,7 +104,9 @@ export function AdminOverview({
       .reduce((acc, p) => acc + Number(p.transferAmount || 0), 0);
 
     const remainingPayment = Math.max(0, totalRegistrationValue - verifiedRevenue);
-    const targetRevenue = activePrograms.reduce((acc, p) => acc + Number(p.targetRevenue || p.quota * p.price), 0) || 81000000;
+    const targetRevenue =
+      activePrograms.reduce((acc, p) => acc + Number(p.targetRevenue || p.quota * p.price), 0) ||
+      75000000;
 
     return {
       total,
@@ -105,9 +116,9 @@ export function AdminOverview({
       ditolak,
       sisaKuota,
       totalQuota,
-      paketHematCount,
-      paketPremiumCount,
-      legacyPackageCount,
+      activeSchemeCount,
+      affectedLegacyCount,
+      affectedPendingCount,
       lodgingNeededCount,
       totalRegistrationValue,
       verifiedRevenue,
@@ -191,42 +202,55 @@ export function AdminOverview({
         })}
       </div>
 
-      {/* Package & Accommodation Summary */}
+      {/* Package & Legacy Transition Summary */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <div className="rounded-xl border border-slate-200 bg-white p-5">
           <div className="flex items-center justify-between text-xs font-medium text-slate-500">
-            <span>Peserta Paket Hemat</span>
-            <Layers className="h-4 w-4 text-cyan-600" />
+            <span>Peserta Skema Aktif</span>
+            <Layers className="h-4 w-4 text-indigo-600" />
           </div>
           <p className="mt-2 font-mono text-2xl font-bold text-slate-900 tabular-nums">
-            {stats.paketHematCount}
+            {stats.activeSchemeCount}
           </p>
-          <p className="mt-1 text-xs text-slate-500">Rp1.950.000 · Tanpa fasilitas penginapan</p>
+          <p className="mt-1 text-xs text-slate-500">
+            SAKITA Intensive (Early Bird Rp1.950.000 · Normal Rp2.500.000)
+          </p>
         </div>
 
         <div className="rounded-xl border border-amber-200/80 bg-amber-50/40 p-5">
           <div className="flex items-center justify-between text-xs font-medium text-amber-800">
-            <span>Peserta Paket Premium</span>
-            <Layers className="h-4 w-4 text-amber-600" />
+            <span>Peserta Terdampak Perubahan</span>
+            <AlertTriangle className="h-4 w-4 text-amber-600" />
           </div>
           <p className="mt-2 font-mono text-2xl font-bold text-slate-900 tabular-nums">
-            {stats.paketPremiumCount}
+            {stats.affectedPendingCount}
           </p>
-          <p className="mt-1 text-xs text-amber-900/75">Rp2.700.000 · Dengan fasilitas penginapan</p>
+          <p className="mt-1 text-xs text-amber-900/80">
+            {stats.affectedLegacyCount > 0
+              ? `Perlu konfirmasi dari ${stats.affectedLegacyCount} data skema lama (terjaga)`
+              : 'Tidak ada data skema lama yang terdampak'}
+          </p>
+          {stats.affectedPendingCount > 0 && (
+            <button
+              type="button"
+              onClick={() => onGoToSection('peserta')}
+              className="mt-2 text-xs font-semibold text-amber-900 underline hover:text-amber-700"
+            >
+              Kelola konfirmasi peserta →
+            </button>
+          )}
         </div>
 
         <div className="rounded-xl border border-slate-200 bg-white p-5">
           <div className="flex items-center justify-between text-xs font-medium text-slate-500">
-            <span>Kebutuhan Penginapan Hotel</span>
+            <span>Hak Penginapan (Legacy / Event Lain)</span>
             <BedDouble className="h-4 w-4 text-indigo-600" />
           </div>
           <p className="mt-2 font-mono text-2xl font-bold text-indigo-700 tabular-nums">
             {stats.lodgingNeededCount}
           </p>
           <p className="mt-1 text-xs text-slate-500">
-            {stats.legacyPackageCount > 0
-              ? `Termasuk ${stats.legacyPackageCount} data lama tanpa kode paket`
-              : 'Peserta dengan fasilitas penginapan aktif'}
+            Data peserta dengan penginapan historis tetap dilindungi utuh
           </p>
         </div>
       </div>
@@ -391,7 +415,7 @@ export function AdminOverview({
                   <th className="px-6 py-3">No. Registrasi</th>
                   <th className="px-4 py-3">Nama Peserta</th>
                   <th className="px-4 py-3">Paket</th>
-                  <th className="px-4 py-3">Lembaga</th>
+                  <th className="px-4 py-3">Profesi / Instansi</th>
                   <th className="px-4 py-3">Tanggal Daftar</th>
                   <th className="px-6 py-3 text-right">Status Pembayaran</th>
                 </tr>
@@ -411,9 +435,11 @@ export function AdminOverview({
                           className={`font-semibold ${
                             pkg.code === 'paket_premium'
                               ? 'text-amber-700'
-                              : pkg.code === 'paket_hemat'
-                                ? 'text-cyan-700'
-                                : 'text-slate-500'
+                              : pkg.code === 'sakita_intensive'
+                                ? 'text-indigo-700'
+                                : pkg.code === 'paket_hemat'
+                                  ? 'text-cyan-700'
+                                  : 'text-slate-500'
                           }`}
                         >
                           {pkg.label}
@@ -422,7 +448,11 @@ export function AdminOverview({
                           {pkg.lodgingShortLabel}
                         </span>
                       </td>
-                      <td className="px-4 py-3.5 text-slate-600">{reg.institution}</td>
+                      <td className="px-4 py-3.5 text-slate-600">
+                        {[reg.profession || reg.position, reg.institution]
+                          .filter((v) => v && v !== '-')
+                          .join(' · ') || '-'}
+                      </td>
                       <td className="px-4 py-3.5 text-xs text-slate-500 tabular-nums">
                         {formatTimestampID(reg.createdAt)}
                       </td>

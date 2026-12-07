@@ -71,6 +71,119 @@ function getInitials(name: string): string {
   return `${clean[0][0]}${clean[1][0]}`.toUpperCase();
 }
 
+function isFacelessRepresentativeTrainer(trainer: TrainerProfile): boolean {
+  return (
+    trainer.id === 'bunda-yasir' ||
+    trainer.fullName.toLowerCase().includes('bunda yasir')
+  );
+}
+
+/**
+ * Respectful faceless veiled Muslimah (hijab + cadar) silhouette illustration
+ * in Midnight Navy & Champagne Gold. Contains zero facial features or eyes.
+ */
+function FacelessMuslimahAvatar() {
+  return (
+    <div className="relative flex h-full w-full flex-col items-center justify-end overflow-hidden bg-gradient-to-b from-[#0E2042] via-[#091630] to-[#060E1F]">
+      {/* Subtle AI geometric aura */}
+      <svg
+        viewBox="0 0 240 300"
+        fill="none"
+        xmlns="http://www.w3.org/2000/svg"
+        role="img"
+        aria-label="Ilustrasi representatif muslimah berhijab dan bercadar tanpa fitur wajah"
+        className="h-full w-full"
+      >
+        <defs>
+          <radialGradient id="sakitaGoldGlow" cx="50%" cy="32%" r="55%">
+            <stop offset="0%" stopColor="#D4AF37" stopOpacity="0.22" />
+            <stop offset="65%" stopColor="#22D3EE" stopOpacity="0.06" />
+            <stop offset="100%" stopColor="#07152D" stopOpacity="0" />
+          </radialGradient>
+          <linearGradient id="sakitaKhimarGrad" x1="120" y1="52" x2="120" y2="295" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#122852" />
+            <stop offset="55%" stopColor="#0A1833" />
+            <stop offset="100%" stopColor="#060F22" />
+          </linearGradient>
+          <linearGradient id="sakitaNiqabGrad" x1="120" y1="115" x2="120" y2="205" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#0E2044" />
+            <stop offset="100%" stopColor="#081329" />
+          </linearGradient>
+        </defs>
+
+        <rect width="240" height="300" fill="url(#sakitaGoldGlow)" />
+
+        {/* Subtle minimalist AI constellation nodes in background */}
+        <g stroke="#D4AF37" strokeOpacity="0.24" strokeWidth="1">
+          <circle cx="120" cy="112" r="78" strokeDasharray="3 6" />
+          <line x1="36" y1="68" x2="66" y2="92" />
+          <line x1="204" y1="68" x2="174" y2="92" />
+        </g>
+        <g fill="#D4AF37" fillOpacity="0.5">
+          <circle cx="36" cy="68" r="2.2" />
+          <circle cx="204" cy="68" r="2.2" />
+          <circle cx="192" cy="138" r="1.8" />
+          <circle cx="48" cy="138" r="1.8" />
+        </g>
+
+        {/* Modest flowing khimar / syar'i hijab outer silhouette */}
+        <path
+          d="M120 56 C86 56 64 82 60 120 C56 156 44 218 32 296 L208 296 C196 218 184 156 180 120 C176 82 154 56 120 56 Z"
+          fill="url(#sakitaKhimarGrad)"
+          stroke="#D4AF37"
+          strokeOpacity="0.5"
+          strokeWidth="1.4"
+        />
+
+        {/* Soft inner hijab framing arc (zero face/eye detail — pure smooth silhouette) */}
+        <path
+          d="M120 74 C96 74 80 94 80 124 C80 156 96 182 120 182 C144 182 160 156 160 124 C160 94 144 74 120 74 Z"
+          fill="#071226"
+          stroke="#D4AF37"
+          strokeOpacity="0.32"
+          strokeWidth="1.1"
+        />
+
+        {/* Smooth modest niqab / cadar veil drape — completely faceless */}
+        <path
+          d="M78 122 Q120 130 162 122 L166 178 Q120 206 74 178 Z"
+          fill="url(#sakitaNiqabGrad)"
+          stroke="#D4AF37"
+          strokeOpacity="0.45"
+          strokeWidth="1.2"
+        />
+
+        {/* Delicate gold drape folds on shoulder */}
+        <path
+          d="M74 180 C62 214 54 252 48 296"
+          stroke="#D4AF37"
+          strokeOpacity="0.28"
+          strokeWidth="1.1"
+        />
+        <path
+          d="M166 180 C178 214 186 252 192 296"
+          stroke="#D4AF37"
+          strokeOpacity="0.28"
+          strokeWidth="1.1"
+        />
+        <path
+          d="M84 210 Q120 228 156 210"
+          stroke="#D4AF37"
+          strokeOpacity="0.3"
+          strokeWidth="1.1"
+        />
+      </svg>
+
+      {/* Transparent Representative Label */}
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#050C1B] via-[#050C1B]/85 to-transparent px-2 pb-2 pt-5 text-center">
+        <span className="font-mono text-[9px] font-semibold uppercase tracking-[0.14em] text-[#EBD077]/90">
+          Ilustrasi Representatif
+        </span>
+      </div>
+    </div>
+  );
+}
+
 function getMentorBioSummary(trainer: TrainerProfile): {
   shortBio: string;
   fullBioParagraphs: string[];
@@ -499,26 +612,36 @@ export function TrainerProfileSection({
           <div className="mx-auto w-full max-w-[240px] sm:max-w-[270px] lg:col-span-4 lg:max-w-[300px]">
             <div className="overflow-hidden rounded-2xl border border-[#D4AF37]/35 bg-[#0A1B38] p-1.5">
               <div className="relative aspect-[4/5] w-full overflow-hidden rounded-xl bg-[#07152D]">
-                <ResolvedAssetImage
-                  src={trainer.photoUrl}
-                  alt={`${trainer.fullName} — ${trainer.titlePrimary}`}
-                  loading="lazy"
-                  className="h-full w-full object-cover object-top"
-                  fallback={
-                    <div className="flex h-full w-full flex-col items-center justify-center bg-gradient-to-b from-[#1246A0]/45 via-[#0A1C3C] to-[#07152D] px-5 text-center">
-                      <div className="flex h-20 w-20 items-center justify-center rounded-full border border-[#D4AF37]/45 bg-[#07152D]/85 font-display text-2xl font-bold text-[#D4AF37]">
-                        {getInitials(trainer.fullName)}
-                      </div>
-                      <p className="mt-3 font-display text-sm font-bold text-white">
-                        {trainer.fullName}
-                      </p>
-                    </div>
-                  }
-                />
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-[#07152D]/70 to-transparent"
-                />
+                {!trainer.photoUrl && isFacelessRepresentativeTrainer(trainer) ? (
+                  <FacelessMuslimahAvatar />
+                ) : (
+                  <ResolvedAssetImage
+                    src={trainer.photoUrl}
+                    alt={`${trainer.fullName} — ${trainer.titlePrimary}`}
+                    loading="lazy"
+                    className="h-full w-full object-cover object-top"
+                    fallback={
+                      isFacelessRepresentativeTrainer(trainer) ? (
+                        <FacelessMuslimahAvatar />
+                      ) : (
+                        <div className="flex h-full w-full flex-col items-center justify-center bg-gradient-to-b from-[#1246A0]/45 via-[#0A1C3C] to-[#07152D] px-5 text-center">
+                          <div className="flex h-20 w-20 items-center justify-center rounded-full border border-[#D4AF37]/45 bg-[#07152D]/85 font-display text-2xl font-bold text-[#D4AF37]">
+                            {getInitials(trainer.fullName)}
+                          </div>
+                          <p className="mt-3 font-display text-sm font-bold text-white">
+                            {trainer.fullName}
+                          </p>
+                        </div>
+                      )
+                    }
+                  />
+                )}
+                {!( !trainer.photoUrl && isFacelessRepresentativeTrainer(trainer) ) && (
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-[#07152D]/70 to-transparent"
+                  />
+                )}
               </div>
             </div>
           </div>
@@ -671,23 +794,33 @@ export function TrainerProfileSection({
                     <div className="mx-auto w-36 shrink-0 sm:mx-0 sm:w-32 md:w-36">
                       <div className="overflow-hidden rounded-2xl border border-[#D4AF37]/35 bg-[#0A1B38] p-1">
                         <div className="relative aspect-[4/5] w-full overflow-hidden rounded-xl bg-[#07152D]">
-                          <ResolvedAssetImage
-                            src={trainer.photoUrl}
-                            alt={`${trainer.fullName} — ${trainer.titlePrimary}`}
-                            loading="lazy"
-                            className="h-full w-full object-cover object-top"
-                            fallback={
-                              <div className="flex h-full w-full flex-col items-center justify-center bg-gradient-to-b from-[#1246A0]/45 via-[#0A1C3C] to-[#07152D] px-3 text-center">
-                                <div className="flex h-16 w-16 items-center justify-center rounded-full border border-[#D4AF37]/45 bg-[#07152D]/85 font-display text-xl font-bold text-[#D4AF37]">
-                                  {getInitials(trainer.fullName)}
-                                </div>
-                              </div>
-                            }
-                          />
-                          <div
-                            aria-hidden="true"
-                            className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-[#07152D]/70 to-transparent"
-                          />
+                          {!trainer.photoUrl && isFacelessRepresentativeTrainer(trainer) ? (
+                            <FacelessMuslimahAvatar />
+                          ) : (
+                            <ResolvedAssetImage
+                              src={trainer.photoUrl}
+                              alt={`${trainer.fullName} — ${trainer.titlePrimary}`}
+                              loading="lazy"
+                              className="h-full w-full object-cover object-top"
+                              fallback={
+                                isFacelessRepresentativeTrainer(trainer) ? (
+                                  <FacelessMuslimahAvatar />
+                                ) : (
+                                  <div className="flex h-full w-full flex-col items-center justify-center bg-gradient-to-b from-[#1246A0]/45 via-[#0A1C3C] to-[#07152D] px-3 text-center">
+                                    <div className="flex h-16 w-16 items-center justify-center rounded-full border border-[#D4AF37]/45 bg-[#07152D]/85 font-display text-xl font-bold text-[#D4AF37]">
+                                      {getInitials(trainer.fullName)}
+                                    </div>
+                                  </div>
+                                )
+                              }
+                            />
+                          )}
+                          {!(!trainer.photoUrl && isFacelessRepresentativeTrainer(trainer)) && (
+                            <div
+                              aria-hidden="true"
+                              className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-[#07152D]/70 to-transparent"
+                            />
+                          )}
                         </div>
                       </div>
                     </div>

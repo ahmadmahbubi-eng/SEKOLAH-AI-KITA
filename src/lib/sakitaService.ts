@@ -29,6 +29,7 @@ import {
   DEFAULT_WEBSITE_SETTINGS,
   getProgramPackages,
   getTrainingPackageByCode,
+  isLegacyFlagshipPackages,
   isValidTrainingPackageCode,
   OFFICIAL_HOTEL_GALLERY,
   OFFICIAL_PRIMARY_TRAINER_PHOTO,
@@ -58,8 +59,10 @@ import { normalizeWhatsappID } from './format';
 import {
   computeInvoiceExpiresAt,
   DEFAULT_INACTIVE_PROMO_CONFIG,
+  DEFAULT_JAMBI_PROMO_CONFIG,
   evaluateInvoiceValidity,
   getProgramPromoConfig,
+  isLegacyV3JambiPromoConfig,
   isTransferDateWithinPromo,
   resolvePackagePricing,
 } from './pricing';
@@ -330,9 +333,16 @@ const LEGACY_PROGRAM_DATE_LABELS = new Set([
   '21-24 desember 2026',
   '21 - 24 desember 2026',
   '21 – 24 desember 2026',
+  '28–31 desember 2026',
+  '28-31 desember 2026',
+  '28 - 31 desember 2026',
+  '28 – 31 desember 2026',
 ]);
 const LEGACY_PROGRAM_START_ISO = '2026-12-21T08:00:00+07:00';
-const LEGACY_PROGRAM_END_ISO = '2026-12-24T17:00:00+07:00';
+const LEGACY_PROGRAM_END_ISOS = new Set([
+  '2026-12-24T17:00:00+07:00',
+  '2026-12-31T17:00:00+07:00',
+]);
 
 function isLegacyProgramDateLabel(val?: string): boolean {
   if (!val) return false;
@@ -348,22 +358,77 @@ function normalizeLegacyProgramDates(prog: Program): Program {
     prog.startDateIso === LEGACY_PROGRAM_START_ISO
       ? DEFAULT_PROGRAM.startDateIso
       : prog.startDateIso;
-  const nextEndIso =
-    prog.endDateIso === LEGACY_PROGRAM_END_ISO
-      ? DEFAULT_PROGRAM.endDateIso
-      : prog.endDateIso;
-  if (
-    nextDateLabel === prog.dateLabel &&
-    nextStartIso === prog.startDateIso &&
-    nextEndIso === prog.endDateIso
-  ) {
-    return prog;
-  }
+  const nextEndIso = LEGACY_PROGRAM_END_ISOS.has(prog.endDateIso)
+    ? DEFAULT_PROGRAM.endDateIso
+    : prog.endDateIso;
+  const nextName =
+    prog.name === 'Kelas Intensif AI untuk Pengelolaan Sekolah & Pesantren'
+      ? DEFAULT_PROGRAM.name
+      : prog.name;
+  const nextBatchLabel =
+    prog.batchLabel === 'INTENSIVE AI BOOTCAMP 2026'
+      ? DEFAULT_PROGRAM.batchLabel
+      : prog.batchLabel;
+  const nextDurationLabel =
+    prog.durationLabel === '4 Hari Pelatihan Intensif'
+      ? DEFAULT_PROGRAM.durationLabel
+      : prog.durationLabel;
+  const nextLocation =
+    prog.location === 'Hotel Grand Makmur, Jambi'
+      ? DEFAULT_PROGRAM.location
+      : prog.location;
+  const nextDescription =
+    prog.description.includes('4 hari') || prog.description.includes('pengelola sekolah dan pesantren membangun 10 proyek')
+      ? DEFAULT_PROGRAM.description
+      : prog.description;
+  const hasLegacyPackages = !Array.isArray(prog.packages) || prog.packages.length === 0 || isLegacyFlagshipPackages(prog.packages);
+  const nextPackages = hasLegacyPackages ? DEFAULT_PROGRAM.packages : prog.packages;
+  const nextPrice =
+    hasLegacyPackages && (prog.price === 2700000 || prog.price === 3500000)
+      ? DEFAULT_PROGRAM.price
+      : prog.price;
+  const nextPromoConfig =
+    !prog.promoConfig || isLegacyV3JambiPromoConfig(prog.promoConfig)
+      ? DEFAULT_JAMBI_PROMO_CONFIG
+      : prog.promoConfig;
+  const nextDaySchedules =
+    Array.isArray(prog.daySchedules) && prog.daySchedules.length > 0
+      ? prog.daySchedules
+      : DEFAULT_PROGRAM.daySchedules;
+  const nextFacilities =
+    !Array.isArray(prog.facilities) ||
+    prog.facilities.length === 0 ||
+    prog.facilities.some((f) => f.toLowerCase().includes('menginap di hotel'))
+      ? DEFAULT_PROGRAM.facilities
+      : prog.facilities;
+  const nextCurriculum =
+    !Array.isArray(prog.curriculum) ||
+    prog.curriculum.length === 0 ||
+    prog.curriculum[0]?.title === 'Sistem PPDB Online'
+      ? DEFAULT_PROGRAM.curriculum
+      : prog.curriculum;
+  const nextCategory =
+    hasLegacyPackages && prog.category === 'Pendidikan & Pesantren'
+      ? DEFAULT_PROGRAM.category
+      : prog.category;
+
   return {
     ...prog,
+    name: nextName,
+    batchLabel: nextBatchLabel,
+    description: nextDescription,
     dateLabel: nextDateLabel,
     startDateIso: nextStartIso,
     endDateIso: nextEndIso,
+    durationLabel: nextDurationLabel,
+    location: nextLocation,
+    price: nextPrice,
+    category: nextCategory,
+    packages: nextPackages,
+    promoConfig: nextPromoConfig,
+    daySchedules: nextDaySchedules,
+    facilities: nextFacilities,
+    curriculum: nextCurriculum,
   };
 }
 
@@ -443,6 +508,17 @@ export function normalizeTrainerProfile(rawInput: unknown, id: string): TrainerP
     }
     if ((upgradedMerged.titleSecondary || '').trim() === 'Founder Sekolah AI Kita (SAKITA)') {
       upgradedMerged.titleSecondary = DEFAULT_PRIMARY_TRAINER.titleSecondary;
+    }
+  }
+  if (id === DEFAULT_SECOND_TRAINER.id) {
+    if ((upgradedMerged.titleSecondary || '').trim() === 'Praktisi AI & Lulusan Sistem Informasi') {
+      upgradedMerged.titleSecondary = DEFAULT_SECOND_TRAINER.titleSecondary;
+    }
+    if (
+      (upgradedMerged.bio || '').trim() ===
+      'Berlatar belakang pendidikan Sistem Informasi dan merupakan praktisi AI yang berfokus pada pemanfaatan teknologi AI dalam pengembangan aplikasi dan solusi digital.'
+    ) {
+      upgradedMerged.bio = DEFAULT_SECOND_TRAINER.bio;
     }
   }
 
@@ -649,10 +725,14 @@ export async function fetchPublicDemoApps(): Promise<DemoAppItem[]> {
 }
 
 const LEGACY_WHATSAPP_DIGITS = new Set(['085769427335', '6285769427335']);
-const LEGACY_HERO_HEADLINES = new Set(['Saatnya Sekolah dan Pesantren Anda Naik Kelas.']);
+const LEGACY_HERO_HEADLINES = new Set([
+  'Saatnya Sekolah dan Pesantren Anda Naik Kelas.',
+  'Bangun Aplikasi Sendiri dengan AI.\nTanpa Harus Bisa Coding.',
+]);
 const LEGACY_HERO_SUBHEADLINES = new Set([
   'Bangun Sistem Digital Sendiri dengan AI. Tanpa Harus Bisa Coding.',
   'Belajar AI, Bangun Aplikasi Sendiri, dan Buka Peluang Penghasilan Baru.',
+  'Digitalisasikan sekolah dan pesantren Anda, kuasai keterampilan masa depan, dan buka peluang penghasilan baru.',
 ]);
 
 function isLegacyWhatsappNumber(val?: string): boolean {
@@ -661,24 +741,25 @@ function isLegacyWhatsappNumber(val?: string): boolean {
   return LEGACY_WHATSAPP_DIGITS.has(digits);
 }
 
+function isLegacySchoolOnlyFaqList(faqs?: FaqItem[]): boolean {
+  if (!Array.isArray(faqs) || faqs.length === 0) return true;
+  return faqs.some(
+    (item) =>
+      (item.answer || '').includes('Paket Premium Rp2.700.000') ||
+      (item.answer || '').includes('khusus bagi pengelola sekolah dan pesantren'),
+  );
+}
+
 function mergeAdminFaqSlots(existingFaqs: FaqItem[] | undefined): { faqs: FaqItem[]; changed: boolean } {
-  const baseList = Array.isArray(existingFaqs) && existingFaqs.length > 0
-    ? existingFaqs.map((item) => ({ ...item }))
-    : DEFAULT_WEBSITE_SETTINGS.faqs.map((item) => ({ ...item }));
-
-  let changed = !Array.isArray(existingFaqs) || existingFaqs.length === 0;
-
-  // Update legacy community FAQ answer if it still promises instant unlock before LUNAS verification
-  for (let i = 0; i < baseList.length; i += 1) {
-    if (
-      baseList[i].answer &&
-      baseList[i].answer.includes('segera setelah Anda berhasil mengunggah bukti transfer')
-    ) {
-      baseList[i].answer =
-        'Tautan undangan resmi Komunitas Sekolah AI Kita (SAKITA) akan terbuka secara otomatis pada halaman status pendaftaran Anda setelah pembayaran diverifikasi dan berstatus LUNAS oleh admin SAKITA.';
-      changed = true;
-    }
+  if (isLegacySchoolOnlyFaqList(existingFaqs)) {
+    return {
+      faqs: DEFAULT_WEBSITE_SETTINGS.faqs.map((item) => ({ ...item })),
+      changed: true,
+    };
   }
+
+  const baseList = existingFaqs!.map((item) => ({ ...item }));
+  let changed = false;
 
   const normalizedExisting = new Set(
     baseList.map((f) => f.question.trim().toLowerCase().replace(/\s+/g, ' ')),
@@ -706,14 +787,37 @@ export async function fetchWebsiteSettings(): Promise<WebsiteSettings> {
     }
     if (LEGACY_HERO_HEADLINES.has((merged.heroHeadline || '').trim())) {
       merged.heroHeadline = DEFAULT_WEBSITE_SETTINGS.heroHeadline;
+      merged.heroEyebrow = DEFAULT_WEBSITE_SETTINGS.heroEyebrow;
     }
     if (LEGACY_HERO_SUBHEADLINES.has((merged.heroSubheadline || '').trim())) {
       merged.heroSubheadline = DEFAULT_WEBSITE_SETTINGS.heroSubheadline;
       merged.heroDescription = DEFAULT_WEBSITE_SETTINGS.heroDescription;
       merged.tagline = DEFAULT_WEBSITE_SETTINGS.tagline;
     }
-    if (!Array.isArray(merged.hotelGallery) || merged.hotelGallery.length === 0) {
+    if (
+      !Array.isArray(merged.hotelGallery) ||
+      merged.hotelGallery.length === 0 ||
+      merged.hotelGallery.some((h) => (h.caption || '').includes('Kamar Akomodasi'))
+    ) {
       merged.hotelGallery = OFFICIAL_HOTEL_GALLERY;
+    }
+    if (
+      !Array.isArray(merged.projects) ||
+      merged.projects.length === 0 ||
+      merged.projects[0]?.title === 'Sistem PPDB Online'
+    ) {
+      merged.projects = DEFAULT_WEBSITE_SETTINGS.projects;
+    }
+    if (
+      !Array.isArray(merged.facilities) ||
+      merged.facilities.length === 0 ||
+      merged.facilities.some((f) => f.toLowerCase().includes('menginap di hotel'))
+    ) {
+      merged.facilities = DEFAULT_WEBSITE_SETTINGS.facilities;
+    }
+    if ((merged.termsConditions || '').includes('4 hari pelatihan')) {
+      merged.termsConditions = DEFAULT_WEBSITE_SETTINGS.termsConditions;
+      merged.privacyPolicy = DEFAULT_WEBSITE_SETTINGS.privacyPolicy;
     }
     const faqMerged = mergeAdminFaqSlots(merged.faqs);
     merged.faqs = faqMerged.faqs;
@@ -759,12 +863,15 @@ export interface CreateRegistrationInput {
   gender: 'Laki-laki' | 'Perempuan';
   whatsapp: string;
   email: string;
-  institution: string;
+  institution?: string;
   position: string;
+  profession?: string;
+  trainingGoal?: string;
+  infoSource?: string;
   city: string;
-  province: string;
-  aiExperience: string;
-  expectations: string;
+  province?: string;
+  aiExperience?: string;
+  expectations?: string;
   joinWaitlistIfFull?: boolean;
 }
 
@@ -922,6 +1029,12 @@ export async function createRegistrationTransaction(
       const registrationNumber = `SAKITA-${year}-${String(nextSeq).padStart(4, '0')}`;
 
       const nowIso = new Date(effectiveNowMs).toISOString();
+      const cleanProfession = (input.profession || input.position || '').trim().slice(0, 120);
+      const cleanInstitution = (input.institution || '').trim().slice(0, 180);
+      const cleanProvince = (input.province || '').trim().slice(0, 100);
+      const cleanGoal = (input.trainingGoal || input.expectations || '').trim().slice(0, 1000);
+      const cleanInfoSource = (input.infoSource || '').trim().slice(0, 120);
+
       const registration: Registration = {
         id: registrationId,
         registrationNumber,
@@ -932,12 +1045,15 @@ export async function createRegistrationTransaction(
         gender: input.gender,
         whatsapp: normalizedWhatsapp,
         email: input.email.trim().toLowerCase().slice(0, 160),
-        institution: input.institution.trim().slice(0, 180),
-        position: input.position.trim().slice(0, 120),
+        institution: cleanInstitution,
+        position: cleanProfession || 'Peserta Umum',
+        profession: cleanProfession,
+        trainingGoal: cleanGoal,
+        infoSource: cleanInfoSource,
         city: input.city.trim().slice(0, 100),
-        province: input.province.trim().slice(0, 100),
-        aiExperience: input.aiExperience.trim().slice(0, 1000),
-        expectations: input.expectations.trim().slice(0, 1000),
+        province: cleanProvince,
+        aiExperience: (input.aiExperience || '').trim().slice(0, 1000),
+        expectations: cleanGoal,
         registrationStatus: isWaitlist ? 'waitlist' : 'pending_payment',
         paymentStatus: isWaitlist ? 'daftar_tunggu' : 'belum_unggah',
         amount: finalAmount,
@@ -964,7 +1080,7 @@ export async function createRegistrationTransaction(
         programDates: prog.dateLabel,
         programLocation: prog.location,
         fullName: registration.fullName,
-        institution: registration.institution,
+        institution: registration.institution || cleanProfession,
         amount: finalAmount,
         packageCode: canonicalPackage.code,
         packageName: canonicalPackage.name,
@@ -1041,7 +1157,7 @@ export async function refreshExpiredInvoiceToNormalPrice(accessToken: string): P
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         programId: initialTicket.programId,
-        packageCode: initialTicket.packageCode || 'paket_hemat',
+        packageCode: initialTicket.packageCode || 'sakita_intensive',
       }),
     });
     if (resp.ok && isJsonResponse(resp)) {
@@ -1256,7 +1372,7 @@ export async function submitPaymentProofTransaction(input: SubmitPaymentProofInp
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         programId: input.programId,
-        packageCode: input.packageCode || 'paket_hemat',
+        packageCode: input.packageCode || 'sakita_intensive',
         transferDate: input.transferDate,
       }),
     });
@@ -1607,7 +1723,7 @@ export async function bootstrapAdminEnvironment(): Promise<void> {
       if (existingProg.startDateIso === LEGACY_PROGRAM_START_ISO) {
         progPatch.startDateIso = DEFAULT_PROGRAM.startDateIso;
       }
-      if (existingProg.endDateIso === LEGACY_PROGRAM_END_ISO) {
+      if (existingProg.endDateIso && LEGACY_PROGRAM_END_ISOS.has(existingProg.endDateIso)) {
         progPatch.endDateIso = DEFAULT_PROGRAM.endDateIso;
       }
       if (Object.keys(progPatch).length > 0) {
@@ -1909,7 +2025,12 @@ export async function verifyPaymentAction(params: {
 
 export async function updateParticipantDetails(
   registration: Registration,
-  updates: Partial<Pick<Registration, 'fullName' | 'gender' | 'whatsapp' | 'email' | 'institution' | 'position' | 'city' | 'province'>>,
+  updates: Partial<
+    Pick<
+      Registration,
+      'fullName' | 'gender' | 'whatsapp' | 'email' | 'institution' | 'position' | 'profession' | 'city' | 'province'
+    >
+  >,
 ): Promise<void> {
   const regRef = doc(db, 'registrations', registration.id);
   const ticketRef = doc(db, 'registration_tickets', registration.accessToken);
@@ -1931,6 +2052,34 @@ export async function updateParticipantDetails(
     'registration',
     registration.id,
     `Memperbarui biodata peserta ${registration.registrationNumber} (${updates.fullName || registration.fullName})`,
+  );
+}
+
+/**
+ * Records admin follow-up confirmation for legacy Jambi participants affected by V4.0 schedule/package updates.
+ * Strictly NEVER modifies historical payment amount, package, or lodging rights.
+ */
+export async function updateAdminConfirmationStatus(
+  registration: Registration,
+  status: 'none' | 'needs_confirmation' | 'confirmed',
+  note: string,
+): Promise<void> {
+  const regRef = doc(db, 'registrations', registration.id);
+  const cleanNote = note.trim().slice(0, 500);
+  try {
+    await updateDoc(regRef, {
+      adminConfirmationStatus: status,
+      adminConfirmationNote: cleanNote,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `registrations/${registration.id}`);
+  }
+  await logAdminAudit(
+    'KONFIRMASI_PERUBAHAN_PESERTA',
+    'registration',
+    registration.id,
+    `Status konfirmasi perubahan jadwal/paket ${registration.registrationNumber}: ${status}${cleanNote ? ` — ${cleanNote}` : ''}`,
   );
 }
 
