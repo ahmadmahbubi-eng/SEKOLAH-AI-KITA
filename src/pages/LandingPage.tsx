@@ -414,17 +414,69 @@ export function LandingPage({
         : `Assalamu'alaikum, saya tertarik mengikuti ${activeProgram.name} tanggal ${activeProgram.dateLabel} di ${activeProgram.location}. Mohon informasi pendaftarannya.`),
   );
 
-  // Sync dynamic page title & meta tags for homepage vs dedicated event pages
+  // Sync dynamic page title, meta tags & JSON-LD structured data for homepage vs dedicated event pages
   useEffect(() => {
     if (isDedicatedEventRoute) {
+      const canonicalSlug = encodeURIComponent(activeProgram.slug || activeProgram.id);
+      const eventPath = `/pelatihan/${canonicalSlug}`;
+      const ogImg =
+        activeProgram.bannerUrl?.trim() ||
+        activeProgram.hotelGallery?.[0]?.url ||
+        institutionProfile.institutionalCoverUrl;
+      const absImg = /^https?:\/\//i.test(ogImg)
+        ? ogImg
+        : `https://sekolahaikita.my.id${ogImg.startsWith('/') ? ogImg : `/${ogImg}`}`;
+      const startingPrice = pricingSummary.startingEffectivePrice || activeProgram.price;
+
       applyPageSeo({
         title: activeProgram.seoTitle?.trim() || `${activeProgram.name} — SEKOLAH AI KITA (SAKITA)`,
         description:
           activeProgram.seoDescription?.trim() ||
           activeProgram.description?.trim() ||
           SEO_DEFAULTS.programs.description,
-        path: `/pelatihan/${encodeURIComponent(activeProgram.slug || activeProgram.id)}`,
-        imageUrl: activeProgram.bannerUrl?.trim() || institutionProfile.institutionalCoverUrl,
+        path: eventPath,
+        imageUrl: ogImg,
+        structuredData: {
+          '@context': 'https://schema.org',
+          '@type': 'EducationEvent',
+          name: activeProgram.name,
+          description: activeProgram.seoDescription?.trim() || activeProgram.description,
+          url: `https://sekolahaikita.my.id${eventPath}`,
+          image: absImg,
+          startDate: activeProgram.startDateIso,
+          endDate: activeProgram.endDateIso,
+          eventAttendanceMode:
+            activeProgram.format === 'online'
+              ? 'https://schema.org/OnlineEventAttendanceMode'
+              : 'https://schema.org/OfflineEventAttendanceMode',
+          eventStatus: 'https://schema.org/EventScheduled',
+          maximumAttendeeCapacity: activeProgram.quota,
+          location: {
+            '@type': 'Place',
+            name: activeProgram.location,
+            address: {
+              '@type': 'PostalAddress',
+              addressLocality: activeProgram.city || activeProgram.location,
+              addressCountry: 'ID',
+            },
+          },
+          organizer: {
+            '@type': 'Organization',
+            name: 'SEKOLAH AI KITA (SAKITA)',
+            url: 'https://sekolahaikita.my.id/',
+          },
+          offers: {
+            '@type': 'Offer',
+            name: activeProgram.name,
+            price: String(startingPrice),
+            priceCurrency: 'IDR',
+            ...(pricingSummary.promo.cutoffIso
+              ? { validThrough: pricingSummary.promo.cutoffIso }
+              : {}),
+            availability: 'https://schema.org/LimitedAvailability',
+            url: `https://sekolahaikita.my.id${eventPath}/daftar`,
+          },
+        },
       });
     } else {
       applyPageSeo({
@@ -434,7 +486,13 @@ export function LandingPage({
         imageUrl: institutionProfile.institutionalCoverUrl,
       });
     }
-  }, [isDedicatedEventRoute, activeProgram, institutionProfile.institutionalCoverUrl]);
+  }, [
+    isDedicatedEventRoute,
+    activeProgram,
+    institutionProfile.institutionalCoverUrl,
+    pricingSummary.startingEffectivePrice,
+    pricingSummary.promo.cutoffIso,
+  ]);
 
   // Filter mentors assigned to the active event
   const activeEventTrainers = useMemo(() => {

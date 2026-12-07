@@ -20,6 +20,7 @@ import type {
 import {
   DEFAULT_JAMBI_PROMO_CONFIG,
   DEFAULT_PALEMBANG_PROMO_CONFIG,
+  PALEMBANG_LEGACY_PROGRAM_SLUG,
   PALEMBANG_PROGRAM_ID,
   PALEMBANG_PROGRAM_SLUG,
   resolvePackagePricing,
@@ -48,17 +49,16 @@ export const INITIAL_FACILITIES: string[] = [
 ];
 
 export const INITIAL_PALEMBANG_FACILITIES: string[] = [
-  '3 hari pelatihan intensif (08.00–17.00 WIB)',
-  'Ruang pelatihan di Hayo Hotel Palembang',
-  'Makan siang 3 hari',
-  'Coffee break 2 kali per hari',
-  'Modul pelatihan digital',
-  'Template prompt SAKITA',
-  'Praktik 10 target proyek digital',
-  'Pendampingan langsung mentor',
-  'Sertifikat pelatihan',
-  'Akses Komunitas SAKITA (setelah verifikasi LUNAS)',
-  'Panduan pengembangan lanjutan',
+  'Pelatihan intensif selama 3 hari (08.00–17.00 WIB)',
+  'Praktik langsung bersama mentor',
+  'Pembelajaran ramah pemula',
+  'Materi pembuatan aplikasi',
+  'Materi pembuatan website',
+  'Materi pembuatan landing page',
+  'Materi publikasi aplikasi online',
+  '10 target proyek digital',
+  '2 kali coffee break setiap hari',
+  '1 kali makan siang setiap hari',
 ];
 
 export const ACTIVE_JAMBI_PACKAGE: TrainingPackageOption = {
@@ -236,20 +236,20 @@ export const INITIAL_JAMBI_DAY_SCHEDULES: ProgramDaySchedule[] = [
 export const INITIAL_PALEMBANG_DAY_SCHEDULES: ProgramDaySchedule[] = [
   {
     dayLabel: 'Hari 1',
-    dateNote: 'Jumat, 1 Januari 2027 · 08.00–17.00 WIB',
+    dateNote: 'Selasa, 2 Februari 2027 · 08.00–17.00 WIB',
     focusTitle: 'AI FOUNDATION & WEBSITE CREATION',
     summary:
-      'Membangun fondasi cara berpikir berbasis AI, menyusun prompt terstruktur, hingga merancang website profesional dan landing page marketing siap uji coba. Jam istirahat siang disesuaikan untuk pelaksanaan Shalat Jumat (11.30–13.30 WIB).',
+      'Membangun fondasi cara berpikir berbasis AI, menyusun prompt terstruktur, hingga merancang website profesional dan landing page marketing siap uji coba.',
     highlights: [
       'Pemahaman ekosistem AI modern & cara kerja AI-assisted development',
       'Prompt engineering terstruktur untuk merancang fitur & tampilan aplikasi',
       'Praktik pembuatan Website Profesional & Landing Page Marketing',
-      'Istirahat siang & Shalat Jumat pukul 11.30–13.30 WIB, dilanjutkan review langsung desain & responsivitas mobile',
+      'Review langsung desain, struktur copy, dan responsivitas mobile',
     ],
   },
   {
     dayLabel: 'Hari 2',
-    dateNote: 'Sabtu, 2 Januari 2027 · 08.00–17.00 WIB',
+    dateNote: 'Rabu, 3 Februari 2027 · 08.00–17.00 WIB',
     focusTitle: 'AI APPLICATION DEVELOPMENT',
     summary:
       'Praktik intensif membangun aplikasi fungsional lengkap dengan alur data, formulir, dashboard, dan simulasi penggunaan untuk bisnis, pendidikan, dan administrasi.',
@@ -262,7 +262,7 @@ export const INITIAL_PALEMBANG_DAY_SCHEDULES: ProgramDaySchedule[] = [
   },
   {
     dayLabel: 'Hari 3',
-    dateNote: 'Ahad, 3 Januari 2027 · 08.00–17.00 WIB',
+    dateNote: 'Kamis, 4 Februari 2027 · 08.00–17.00 WIB',
     focusTitle: 'DEPLOYMENT & DIGITAL BUSINESS',
     summary:
       'Mempublikasikan aplikasi ke internet agar dapat diakses publik, merancang proyek custom sesuai profesimu, dan memetakan peluang pemanfaatan serta layanan digital.',
@@ -270,7 +270,7 @@ export const INITIAL_PALEMBANG_DAY_SCHEDULES: ProgramDaySchedule[] = [
       'Praktik deployment & publikasi aplikasi/website online (termasuk pengaturan domain)',
       'Perancangan Custom Application sesuai ide, profesi, atau usaha masing-masing peserta',
       'Pemetaan biaya operasional domain/hosting/AI secara realistis & transparan',
-      'Strategi pemanfaatan karya digital, portofolio, presentasi akhir & sertifikasi',
+      'Strategi pemanfaatan karya digital, portofolio, presentasi akhir & evaluasi mandiri',
     ],
   },
 ];
@@ -326,6 +326,39 @@ export function isAffectedLegacyJambiParticipant(
   );
 }
 
+// Timestamp when Palembang schedule moved from 1–3 Jan 2027 to 2–4 Feb 2027 (2026-12-07T15:40:00Z)
+const PALEMBANG_V8_SCHEDULE_CUTOFF_MS = Date.parse('2026-12-07T15:40:00Z');
+
+/**
+ * Identifies Palembang participants who registered prior to the V8 schedule update
+ * (1–3 Januari 2027 -> 2–4 Februari 2027) so Admin can review & manually notify them
+ * without auto-sending notifications or altering their historical records.
+ */
+export function isAffectedPalembangScheduleParticipant(
+  record: Pick<Registration, 'programId' | 'registrationStatus' | 'createdAt'>,
+): boolean {
+  if (record.programId !== PALEMBANG_PROGRAM_ID) return false;
+  if (record.registrationStatus === 'cancelled') return false;
+  const raw = record.createdAt as
+    | { toDate?: () => Date; seconds?: number }
+    | Date
+    | string
+    | number
+    | undefined;
+  let createdMs = NaN;
+  if (raw && typeof raw === 'object' && 'toDate' in raw && typeof raw.toDate === 'function') {
+    createdMs = raw.toDate().getTime();
+  } else if (raw && typeof raw === 'object' && 'seconds' in raw && typeof raw.seconds === 'number') {
+    createdMs = raw.seconds * 1000;
+  } else if (raw instanceof Date) {
+    createdMs = raw.getTime();
+  } else if (typeof raw === 'string' || typeof raw === 'number') {
+    createdMs = new Date(raw).getTime();
+  }
+  if (Number.isNaN(createdMs)) return false;
+  return createdMs < PALEMBANG_V8_SCHEDULE_CUTOFF_MS;
+}
+
 export function getTrainingPackageByCode(
   code?: string | null,
   program?: Program | null,
@@ -363,7 +396,11 @@ export function getProgramPackages(program?: Program | null): TrainingPackageOpt
   if (program.id === DEFAULT_PROGRAM.id) {
     return TRAINING_PACKAGE_LIST;
   }
-  if (program.id === PALEMBANG_PROGRAM_ID || program.slug === PALEMBANG_PROGRAM_SLUG) {
+  if (
+    program.id === PALEMBANG_PROGRAM_ID ||
+    program.slug === PALEMBANG_PROGRAM_SLUG ||
+    program.slug === PALEMBANG_LEGACY_PROGRAM_SLUG
+  ) {
     return [ACTIVE_PALEMBANG_PACKAGE];
   }
   // Single-price multi-event program synthesizes a clean Reguler package from program.price & facilities
@@ -656,7 +693,7 @@ export const OFFICIAL_SAKITA_COMMUNITY_URL =
 export const OFFICIAL_JAMBI_WA_MESSAGE =
   "Assalamu'alaikum, saya tertarik mengikuti SAKITA Intensive AI Bootcamp tanggal 28–30 Desember 2026 di Jambi. Mohon informasi pendaftarannya.";
 export const OFFICIAL_PALEMBANG_WA_MESSAGE =
-  "Assalamu'alaikum, saya tertarik mengikuti SAKITA Intensive AI Bootcamp Palembang tanggal 1–3 Januari 2027 di Hayo Hotel Palembang. Mohon informasi pendaftarannya.";
+  "Assalamu'alaikum, saya tertarik mengikuti SAKITA Intensive AI Bootcamp Palembang tanggal 2–4 Februari 2027 di Hayo Hotel Palembang. Mohon informasi pendaftarannya.";
 
 export const DEFAULT_PROGRAM: Program = {
   id: 'sakita-2026-batch-1',
@@ -709,10 +746,10 @@ export const DEFAULT_PALEMBANG_PROGRAM: Program = {
   batchLabel: 'SAKITA INTENSIVE AI BOOTCAMP · PALEMBANG 2027',
   description:
     'Awali tahun 2027 dengan keterampilan baru. Kuasai AI untuk menciptakan aplikasi, website, landing page dan berbagai solusi digital untuk kebutuhan pribadi, pendidikan, pekerjaan, bisnis maupun peluang usaha baru.',
-  dateLabel: '1–3 Januari 2027',
-  startDateIso: '2027-01-01T08:00:00+07:00',
-  endDateIso: '2027-01-03T17:00:00+07:00',
-  durationLabel: '3 Hari (Jumat–Ahad) · 08.00–17.00 WIB',
+  dateLabel: '2–4 Februari 2027',
+  startDateIso: '2027-02-02T08:00:00+07:00',
+  endDateIso: '2027-02-04T17:00:00+07:00',
+  durationLabel: '3 Hari (Selasa–Kamis) · 08.00–17.00 WIB',
   location: 'Hayo Hotel Palembang',
   price: 2500000,
   quota: 30,
@@ -739,7 +776,8 @@ export const DEFAULT_PALEMBANG_PROGRAM: Program = {
   curriculum: INITIAL_PROJECTS,
   headline: 'Apa Pun Profesimu, Kini Kamu Bisa\nMembuat Aplikasi Sendiri.',
   subheadline: 'Tanpa Harus Bisa Coding.',
-  bannerUrl: '/assets/aistudio/Poster_Bootcamp_AI_Sekolah_AI_Kita_Palembang_db8b08e0.png',
+  // Flyer lama (Januari) disembunyikan sementara sampai flyer revisi Februari 2027 diunggah admin
+  bannerUrl: '',
   hotelGallery: [
     {
       url: '/assets/aistudio/unnamed_5fe76731.webp',
@@ -749,11 +787,10 @@ export const DEFAULT_PALEMBANG_PROGRAM: Program = {
   whatsappGroupUrl: '',
   contactWhatsapp: OFFICIAL_SAKITA_WHATSAPP,
   whatsappMessage: OFFICIAL_PALEMBANG_WA_MESSAGE,
-  fridayBreakNote:
-    'Khusus Hari Pertama (Jumat, 1 Januari 2027), jadwal istirahat siang disesuaikan untuk pelaksanaan Shalat Jumat (11.30–13.30 WIB).',
-  seoTitle: 'Pelatihan AI Palembang 2027 | SAKITA Intensive AI Bootcamp',
+  fridayBreakNote: '',
+  seoTitle: 'Pelatihan AI Palembang Februari 2027 | SAKITA Intensive AI Bootcamp',
   seoDescription:
-    'Pelatihan membuat aplikasi, website dan landing page dengan AI tanpa harus bisa coding. Ikuti SAKITA Intensive AI Bootcamp tanggal 1–3 Januari 2027 di Hayo Hotel Palembang.',
+    'Pelatihan membuat aplikasi, website dan landing page dengan AI tanpa harus bisa coding. Ikuti SAKITA Intensive AI Bootcamp tanggal 2–4 Februari 2027 di Hayo Hotel Palembang. Promo Rp1.950.000 hingga 15 Januari 2027.',
 };
 
 export const MERANGIN_FREE_CLASS_ID = 'sakita-merangin-free-zoom-des-2026';

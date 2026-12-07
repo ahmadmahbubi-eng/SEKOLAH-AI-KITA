@@ -38,6 +38,7 @@ export interface PageSeoOptions {
   description: string;
   path?: string;
   imageUrl?: string;
+  structuredData?: Record<string, unknown>;
 }
 
 function toAbsoluteUrl(rawUrl: string): string {
@@ -49,7 +50,13 @@ function toAbsoluteUrl(rawUrl: string): string {
   return `${base}${rawUrl.startsWith('/') ? rawUrl : `/${rawUrl}`}`;
 }
 
-export function applyPageSeo({ title, description, path, imageUrl }: PageSeoOptions): void {
+export function applyPageSeo({
+  title,
+  description,
+  path,
+  imageUrl,
+  structuredData,
+}: PageSeoOptions): void {
   if (typeof document === 'undefined') return;
   const safeTitle = title.trim().slice(0, 180);
   const safeDesc = description.trim().slice(0, 320);
@@ -81,5 +88,15 @@ export function applyPageSeo({ title, description, path, imageUrl }: PageSeoOpti
   const canonicalEl = document.querySelector('link[rel="canonical"]');
   if (canonicalEl) {
     canonicalEl.setAttribute('href', canonicalUrl);
+  }
+
+  if (structuredData) {
+    let ldScript = document.querySelector('script[type="application/ld+json"]');
+    if (!ldScript) {
+      ldScript = document.createElement('script');
+      ldScript.setAttribute('type', 'application/ld+json');
+      document.head.appendChild(ldScript);
+    }
+    ldScript.textContent = JSON.stringify(structuredData);
   }
 }

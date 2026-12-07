@@ -18,6 +18,8 @@ import {
   evaluateProgramPromo,
   FLAGSHIP_PROGRAM_ID,
   isTransferDateWithinPromo,
+  PALEMBANG_LEGACY_JAN_BANNER_URL,
+  PALEMBANG_LEGACY_PROGRAM_SLUG,
   PALEMBANG_PROGRAM_ID,
   PALEMBANG_PROGRAM_SLUG,
   resolvePackagePricing,
@@ -182,7 +184,9 @@ function canonicalizeProgramId(raw: unknown): string {
   if (typeof raw !== 'string' || raw.trim().length === 0) return FLAGSHIP_PROGRAM_ID;
   const trimmed = raw.trim();
   if (trimmed === 'kelas-intensif-ai-sekolah-pesantren-2026') return FLAGSHIP_PROGRAM_ID;
-  if (trimmed === PALEMBANG_PROGRAM_SLUG) return PALEMBANG_PROGRAM_ID;
+  if (trimmed === PALEMBANG_PROGRAM_SLUG || trimmed === PALEMBANG_LEGACY_PROGRAM_SLUG) {
+    return PALEMBANG_PROGRAM_ID;
+  }
   return trimmed;
 }
 
@@ -299,7 +303,11 @@ function getServerPackagesForProgram(program: Program | null, programId: string)
   if (isFlagship) {
     return DEFAULT_FLAGSHIP_PACKAGES;
   }
-  if (programId === PALEMBANG_PROGRAM_ID || program?.slug === PALEMBANG_PROGRAM_SLUG) {
+  if (
+    programId === PALEMBANG_PROGRAM_ID ||
+    program?.slug === PALEMBANG_PROGRAM_SLUG ||
+    program?.slug === PALEMBANG_LEGACY_PROGRAM_SLUG
+  ) {
     return DEFAULT_PALEMBANG_PACKAGES;
   }
   const safePrice = Math.max(0, Number(program?.price) || 0);
@@ -1414,6 +1422,244 @@ async function startServer() {
   });
 
   // =========================================================================
+  // PERMANENT 301 REDIRECTS (Legacy Palembang Jan 2027 -> Feb 2027, preserving UTM params)
+  // =========================================================================
+  const redirectLegacyPalembang = (isRegister: boolean) => (req: Request, res: Response) => {
+    const queryIdx = req.originalUrl.indexOf('?');
+    const qs = queryIdx >= 0 ? req.originalUrl.slice(queryIdx) : '';
+    const targetPath = isRegister
+      ? `/pelatihan/${PALEMBANG_PROGRAM_SLUG}/daftar${qs}`
+      : `/pelatihan/${PALEMBANG_PROGRAM_SLUG}${qs}`;
+    res.redirect(301, targetPath);
+  };
+
+  for (const prefix of ['/pelatihan', '/event', '/program']) {
+    app.get(`${prefix}/${PALEMBANG_LEGACY_PROGRAM_SLUG}`, redirectLegacyPalembang(false));
+    app.get(`${prefix}/${PALEMBANG_LEGACY_PROGRAM_SLUG}/`, redirectLegacyPalembang(false));
+    app.get(`${prefix}/${PALEMBANG_LEGACY_PROGRAM_SLUG}/daftar`, redirectLegacyPalembang(true));
+    app.get(`${prefix}/${PALEMBANG_LEGACY_PROGRAM_SLUG}/daftar/`, redirectLegacyPalembang(true));
+  }
+
+  // =========================================================================
+  // DYNAMIC XML SITEMAP (Canonical active URLs only)
+  // =========================================================================
+  app.get('/sitemap.xml', (_req, res) => {
+    const baseUrl = 'https://sekolahaikita.my.id';
+    const today = new Date().toISOString().slice(0, 10);
+    const urls = [
+      { loc: `${baseUrl}/`, priority: '1.0' },
+      { loc: `${baseUrl}/tentang`, priority: '0.8' },
+      { loc: `${baseUrl}/pelatihan`, priority: '0.9' },
+      { loc: `${baseUrl}/pelatihan/kelas-intensif-ai-sekolah-pesantren-2026`, priority: '0.9' },
+      { loc: `${baseUrl}/pelatihan/${PALEMBANG_PROGRAM_SLUG}`, priority: '0.95' },
+      { loc: `${baseUrl}/kelas-gratis`, priority: '0.85' },
+      { loc: `${baseUrl}/kelas-gratis/free-zoom-class-merangin-desember-2026`, priority: '0.85' },
+      { loc: `${baseUrl}/galeri`, priority: '0.75' },
+      { loc: `${baseUrl}/kontak`, priority: '0.7' },
+    ];
+    const xml =
+      `<?xml version="1.0" encoding="UTF-8"?>\n` +
+      `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +
+      urls
+        .map(
+          (u) =>
+            `  <url>\n    <loc>${u.loc}</loc>\n    <lastmod>${today}</lastmod>\n    <priority>${u.priority}</priority>\n  </url>`,
+        )
+        .join('\n') +
+      `\n</urlset>`;
+    res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+    res.send(xml);
+  });
+
+  // =========================================================================
+  // SERVER-SIDE DYNAMIC SEO / OPENGRAPH / JSON-LD FOR SOCIAL CRAWLERS
+  // =========================================================================
+  const escapeHtmlAttr = (val: string): string =>
+    val
+      .replace(/&/g, '&amp;')
+      .replace(/"/g, '&quot;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+
+  const buildEventSeoHtml = async (rawHtml: string, reqPath: string): Promise<string> => {
+    const cleanPath = reqPath.replace(/\/+$/, '') || '/';
+    const isPalembangRoute =
+      cleanPath === `/pelatihan/${PALEMBANG_PROGRAM_SLUG}` ||
+      cleanPath === `/pelatihan/${PALEMBANG_PROGRAM_SLUG}/daftar` ||
+      cleanPath === `/event/${PALEMBANG_PROGRAM_SLUG}` ||
+      cleanPath === `/program/${PALEMBANG_PROGRAM_SLUG}`;
+    const isMeranginRoute =
+      cleanPath === '/kelas-gratis/free-zoom-class-merangin-desember-2026';
+
+    if (!isPalembangRoute && !isMeranginRoute) {
+      return rawHtml;
+    }
+
+    let title = 'SEKOLAH AI KITA | Platform Pendidikan dan Pelatihan AI Indonesia';
+    let description =
+      'SEKOLAH AI KITA merupakan platform pendidikan dan pelatihan AI online dan offline.';
+    let canonicalUrl = `https://sekolahaikita.my.id${cleanPath}`;
+    let imageUrl =
+      'https://sekolahaikita.my.id/assets/aistudio/Logo_Sekolah_AI_Kita_dengan_Ikon_Buku_1abe7621.png';
+    let jsonLdObj: Record<string, unknown> | null = null;
+
+    if (isPalembangRoute) {
+      const dbPal = await fetchProgramFromFirestoreRest(PALEMBANG_PROGRAM_ID);
+      const rawBanner = (dbPal?.bannerUrl || '').trim();
+      const safeRevisedBanner =
+        rawBanner &&
+        rawBanner !== PALEMBANG_LEGACY_JAN_BANNER_URL &&
+        !rawBanner.startsWith('firestore-asset:') &&
+        (rawBanner.startsWith('/') || /^https?:\/\//i.test(rawBanner))
+          ? rawBanner
+          : '/assets/aistudio/unnamed_5fe76731.webp';
+
+      const promoEval = evaluateProgramPromo(dbPal || ({ id: PALEMBANG_PROGRAM_ID } as Program), Date.now());
+      const activePrice = promoEval.isActive ? '1950000' : '2500000';
+
+      title = 'Pelatihan AI Palembang Februari 2027 | SAKITA Intensive AI Bootcamp';
+      description =
+        'Pelatihan membuat aplikasi, website dan landing page dengan AI tanpa harus bisa coding. Ikuti SAKITA Intensive AI Bootcamp tanggal 2–4 Februari 2027 di Hayo Hotel Palembang. Promo Rp1.950.000 hingga 15 Januari 2027.';
+      canonicalUrl = `https://sekolahaikita.my.id/pelatihan/${PALEMBANG_PROGRAM_SLUG}`;
+      imageUrl = /^https?:\/\//i.test(safeRevisedBanner)
+        ? safeRevisedBanner
+        : `https://sekolahaikita.my.id${safeRevisedBanner.startsWith('/') ? safeRevisedBanner : `/${safeRevisedBanner}`}`;
+
+      jsonLdObj = {
+        '@context': 'https://schema.org',
+        '@type': 'EducationEvent',
+        name: 'SAKITA INTENSIVE AI BOOTCAMP PALEMBANG 2027',
+        description,
+        url: canonicalUrl,
+        image: imageUrl,
+        startDate: '2027-02-02T08:00:00+07:00',
+        endDate: '2027-02-04T17:00:00+07:00',
+        eventAttendanceMode: 'https://schema.org/OfflineEventAttendanceMode',
+        eventStatus: 'https://schema.org/EventScheduled',
+        maximumAttendeeCapacity: 30,
+        location: {
+          '@type': 'Place',
+          name: 'Hayo Hotel Palembang',
+          address: {
+            '@type': 'PostalAddress',
+            addressLocality: 'Palembang',
+            addressRegion: 'Sumatera Selatan',
+            addressCountry: 'ID',
+          },
+        },
+        organizer: {
+          '@type': 'Organization',
+          name: 'SEKOLAH AI KITA (SAKITA)',
+          url: 'https://sekolahaikita.my.id/',
+        },
+        offers: {
+          '@type': 'Offer',
+          name: 'SAKITA INTENSIVE AI BOOTCAMP PALEMBANG 2027',
+          price: activePrice,
+          priceCurrency: 'IDR',
+          validThrough: '2027-01-15T23:59:59+07:00',
+          availability: 'https://schema.org/LimitedAvailability',
+          url: `https://sekolahaikita.my.id/pelatihan/${PALEMBANG_PROGRAM_SLUG}/daftar`,
+        },
+      };
+    } else if (isMeranginRoute) {
+      title = 'Free Zoom Class AI Merangin | SEKOLAH AI KITA (SAKITA)';
+      description =
+        'Ikuti Free Zoom Class gratis khusus sekolah dan pesantren di Kabupaten Merangin. Rabu, 9 Desember 2026 pukul 20.00 WIB online melalui Zoom Meeting. Bonus E-book gratis!';
+      canonicalUrl = 'https://sekolahaikita.my.id/kelas-gratis/free-zoom-class-merangin-desember-2026';
+      imageUrl =
+        'https://sekolahaikita.my.id/assets/aistudio/Poster_Zoom_Class_Sekolah_AI_Kita_Merangin__2__9e0adcab.png';
+      jsonLdObj = {
+        '@context': 'https://schema.org',
+        '@type': 'EducationEvent',
+        name: 'MERANGIN SEKOLAH AI KITA (SAKITA) — FREE ZOOM CLASS',
+        description,
+        url: canonicalUrl,
+        image: imageUrl,
+        startDate: '2026-12-09T20:00:00+07:00',
+        endDate: '2026-12-09T22:00:00+07:00',
+        eventAttendanceMode: 'https://schema.org/OnlineEventAttendanceMode',
+        eventStatus: 'https://schema.org/EventScheduled',
+        isAccessibleForFree: true,
+        location: {
+          '@type': 'VirtualLocation',
+          name: 'Online melalui Zoom Meeting',
+        },
+        organizer: {
+          '@type': 'Organization',
+          name: 'SEKOLAH AI KITA (SAKITA)',
+          url: 'https://sekolahaikita.my.id/',
+        },
+        offers: {
+          '@type': 'Offer',
+          price: '0',
+          priceCurrency: 'IDR',
+          availability: 'https://schema.org/InStock',
+          url: canonicalUrl,
+        },
+      };
+    }
+
+    const safeTitle = escapeHtmlAttr(title);
+    const safeDesc = escapeHtmlAttr(description);
+    const safeCanonical = escapeHtmlAttr(canonicalUrl);
+    const safeImg = escapeHtmlAttr(imageUrl);
+
+    let out = rawHtml
+      .replace(/<title>[\s\S]*?<\/title>/i, `<title>${safeTitle}</title>`)
+      .replace(
+        /<meta\s+name="description"[\s\S]*?\/>/i,
+        `<meta name="description" content="${safeDesc}" />`,
+      )
+      .replace(
+        /<link\s+rel="canonical"[\s\S]*?\/>/i,
+        `<link rel="canonical" href="${safeCanonical}" />`,
+      )
+      .replace(
+        /<meta\s+property="og:url"[\s\S]*?\/>/i,
+        `<meta property="og:url" content="${safeCanonical}" />`,
+      )
+      .replace(
+        /<meta\s+property="og:title"[\s\S]*?\/>/i,
+        `<meta property="og:title" content="${safeTitle}" />`,
+      )
+      .replace(
+        /<meta\s+property="og:description"[\s\S]*?\/>/i,
+        `<meta property="og:description" content="${safeDesc}" />`,
+      )
+      .replace(
+        /<meta\s+property="og:image"[\s\S]*?\/>/i,
+        `<meta property="og:image" content="${safeImg}" />`,
+      )
+      .replace(
+        /<meta\s+property="og:image:alt"[\s\S]*?\/>/i,
+        `<meta property="og:image:alt" content="${safeTitle}" />`,
+      )
+      .replace(
+        /<meta\s+name="twitter:title"[\s\S]*?\/>/i,
+        `<meta name="twitter:title" content="${safeTitle}" />`,
+      )
+      .replace(
+        /<meta\s+name="twitter:description"[\s\S]*?\/>/i,
+        `<meta name="twitter:description" content="${safeDesc}" />`,
+      )
+      .replace(
+        /<meta\s+name="twitter:image"[\s\S]*?\/>/i,
+        `<meta name="twitter:image" content="${safeImg}" />`,
+      );
+
+    if (jsonLdObj) {
+      const safeJsonLd = JSON.stringify(jsonLdObj, null, 2).replace(/<\//g, '<\\/');
+      out = out.replace(
+        /<script\s+type="application\/ld\+json">[\s\S]*?<\/script>/i,
+        `<script type="application/ld+json">\n${safeJsonLd}\n    </script>`,
+      );
+    }
+
+    return out;
+  };
+
+  // =========================================================================
   // VITE DEV MIDDLEWARE OR PRODUCTION STATIC SERVING
   // =========================================================================
   if (!IS_PROD) {
@@ -1421,12 +1667,38 @@ async function startServer() {
       server: { middlewareMode: true },
       appType: 'spa',
     });
+
+    app.get(
+      [
+        `/pelatihan/${PALEMBANG_PROGRAM_SLUG}`,
+        `/pelatihan/${PALEMBANG_PROGRAM_SLUG}/daftar`,
+        '/kelas-gratis/free-zoom-class-merangin-desember-2026',
+      ],
+      async (req, res, next) => {
+        try {
+          const rawTemplate = fs.readFileSync(path.resolve(__dirname, 'index.html'), 'utf8');
+          const withSeo = await buildEventSeoHtml(rawTemplate, req.path);
+          const transformed = await vite.transformIndexHtml(req.originalUrl, withSeo);
+          res.status(200).set({ 'Content-Type': 'text/html; charset=utf-8' }).end(transformed);
+        } catch (err) {
+          next(err);
+        }
+      },
+    );
+
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(__dirname, 'dist');
+    const distIndexPath = path.resolve(distDir, 'index.html');
     app.use(express.static(distDir));
-    app.get('*', (_req, res) => {
-      res.sendFile(path.resolve(distDir, 'index.html'));
+    app.get('*', async (req, res) => {
+      try {
+        const rawHtml = fs.readFileSync(distIndexPath, 'utf8');
+        const withSeo = await buildEventSeoHtml(rawHtml, req.path);
+        res.status(200).set({ 'Content-Type': 'text/html; charset=utf-8' }).send(withSeo);
+      } catch {
+        res.sendFile(distIndexPath);
+      }
     });
   }
 

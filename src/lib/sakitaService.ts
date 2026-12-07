@@ -79,7 +79,10 @@ import {
   evaluateInvoiceValidity,
   getProgramPromoConfig,
   isLegacyV3JambiPromoConfig,
+  isLegacyV6PalembangPromoConfig,
   isTransferDateWithinPromo,
+  PALEMBANG_LEGACY_JAN_BANNER_URL,
+  PALEMBANG_LEGACY_PROGRAM_SLUG,
   PALEMBANG_PROGRAM_ID,
   PALEMBANG_PROGRAM_SLUG,
   resolvePackagePricing,
@@ -367,15 +370,58 @@ function isLegacyProgramDateLabel(val?: string): boolean {
   return LEGACY_PROGRAM_DATE_LABELS.has(val.trim().toLowerCase());
 }
 
+function isLegacyPalembangDateLabel(val?: string): boolean {
+  const clean = (val || '').trim().toLowerCase();
+  return (
+    clean === '1–3 januari 2027' ||
+    clean === '1-3 januari 2027' ||
+    clean === '1 - 3 januari 2027' ||
+    clean === '1 – 3 januari 2027'
+  );
+}
+
 function normalizeLegacyProgramDates(prog: Program): Program {
   if (prog.id === PALEMBANG_PROGRAM_ID) {
-    const hasBanner = Boolean(prog.bannerUrl && prog.bannerUrl.trim().length > 0);
+    const isLegacySlug = (prog.slug || '').trim() === PALEMBANG_LEGACY_PROGRAM_SLUG;
+    const isLegacyDate =
+      isLegacyPalembangDateLabel(prog.dateLabel) ||
+      prog.startDateIso === '2027-01-01T08:00:00+07:00' ||
+      prog.endDateIso === '2027-01-03T17:00:00+07:00';
+    const isLegacyPromo = isLegacyV6PalembangPromoConfig(prog.promoConfig);
+    const isLegacyDuration = (prog.durationLabel || '').includes('Jumat–Ahad');
+    const isLegacyDaySchedule =
+      Array.isArray(prog.daySchedules) &&
+      prog.daySchedules.some((d) => (d.dateNote || '').includes('Januari 2027'));
+    const isLegacyFridayNote = Boolean(
+      prog.fridayBreakNote &&
+        (prog.fridayBreakNote.includes('Januari 2027') || prog.fridayBreakNote.includes('Shalat Jumat')),
+    );
+    const isLegacyBanner = (prog.bannerUrl || '').trim() === PALEMBANG_LEGACY_JAN_BANNER_URL;
+    const isLegacyWaMsg = Boolean(prog.whatsappMessage && prog.whatsappMessage.includes('1–3 Januari 2027'));
+    const isLegacySeo =
+      (prog.seoTitle || '').trim() === 'Pelatihan AI Palembang 2027 | SAKITA Intensive AI Bootcamp' ||
+      (prog.seoDescription || '').includes('1–3 Januari 2027');
     const hasHotelPhotos = Array.isArray(prog.hotelGallery) && prog.hotelGallery.length > 0;
-    if (hasBanner && hasHotelPhotos) return prog;
+
     return {
       ...prog,
-      bannerUrl: hasBanner ? prog.bannerUrl : DEFAULT_PALEMBANG_PROGRAM.bannerUrl,
+      slug: isLegacySlug ? DEFAULT_PALEMBANG_PROGRAM.slug : prog.slug,
+      dateLabel: isLegacyDate ? DEFAULT_PALEMBANG_PROGRAM.dateLabel : prog.dateLabel,
+      startDateIso: isLegacyDate ? DEFAULT_PALEMBANG_PROGRAM.startDateIso : prog.startDateIso,
+      endDateIso: isLegacyDate ? DEFAULT_PALEMBANG_PROGRAM.endDateIso : prog.endDateIso,
+      durationLabel: isLegacyDuration ? DEFAULT_PALEMBANG_PROGRAM.durationLabel : prog.durationLabel,
+      daySchedules:
+        !Array.isArray(prog.daySchedules) || prog.daySchedules.length === 0 || isLegacyDaySchedule
+          ? DEFAULT_PALEMBANG_PROGRAM.daySchedules
+          : prog.daySchedules,
+      fridayBreakNote: isLegacyFridayNote ? '' : prog.fridayBreakNote || '',
+      promoConfig: isLegacyPromo ? DEFAULT_PALEMBANG_PROGRAM.promoConfig : prog.promoConfig,
+      // Hide legacy January flyer until admin uploads revised February 2027 flyer
+      bannerUrl: isLegacyBanner ? '' : prog.bannerUrl || '',
       hotelGallery: hasHotelPhotos ? prog.hotelGallery : DEFAULT_PALEMBANG_PROGRAM.hotelGallery,
+      whatsappMessage: isLegacyWaMsg ? DEFAULT_PALEMBANG_PROGRAM.whatsappMessage : prog.whatsappMessage,
+      seoTitle: isLegacySeo ? DEFAULT_PALEMBANG_PROGRAM.seoTitle : prog.seoTitle,
+      seoDescription: isLegacySeo ? DEFAULT_PALEMBANG_PROGRAM.seoDescription : prog.seoDescription,
     };
   }
   if (prog.id === MERANGIN_FREE_CLASS_ID) {
@@ -503,7 +549,10 @@ export async function fetchPublicPrograms(): Promise<Program[]> {
       normalizeLegacyProgramDates({ ...(d.data() as Program), id: d.id }),
     );
     const hasPalembang = list.some(
-      (p) => p.id === PALEMBANG_PROGRAM_ID || p.slug === PALEMBANG_PROGRAM_SLUG,
+      (p) =>
+        p.id === PALEMBANG_PROGRAM_ID ||
+        p.slug === PALEMBANG_PROGRAM_SLUG ||
+        p.slug === PALEMBANG_LEGACY_PROGRAM_SLUG,
     );
     if (!hasPalembang) {
       let existsAsDraftInDb = false;
@@ -550,7 +599,7 @@ export async function fetchProgramBySlugOrId(slugOrId: string): Promise<Program 
   if (!clean) return null;
 
   const candidateId =
-    clean === PALEMBANG_PROGRAM_SLUG
+    clean === PALEMBANG_PROGRAM_SLUG || clean === PALEMBANG_LEGACY_PROGRAM_SLUG
       ? PALEMBANG_PROGRAM_ID
       : clean === MERANGIN_FREE_CLASS_SLUG
         ? MERANGIN_FREE_CLASS_ID
@@ -581,7 +630,11 @@ export async function fetchProgramBySlugOrId(slugOrId: string): Promise<Program 
   if (clean === MERANGIN_FREE_CLASS_ID || clean === MERANGIN_FREE_CLASS_SLUG) {
     return DEFAULT_MERANGIN_FREE_CLASS;
   }
-  if (clean === PALEMBANG_PROGRAM_ID || clean === PALEMBANG_PROGRAM_SLUG) {
+  if (
+    clean === PALEMBANG_PROGRAM_ID ||
+    clean === PALEMBANG_PROGRAM_SLUG ||
+    clean === PALEMBANG_LEGACY_PROGRAM_SLUG
+  ) {
     return DEFAULT_PALEMBANG_PROGRAM;
   }
   if (clean === DEFAULT_PROGRAM.id || clean === DEFAULT_PROGRAM.slug) {
@@ -1120,7 +1173,7 @@ export async function createRegistrationTransaction(
 
   // 2. Atomic Firestore transaction for unique sequential registrationNumber & waitlist counter
   const resolvedProgramId =
-    input.programId === PALEMBANG_PROGRAM_SLUG
+    input.programId === PALEMBANG_PROGRAM_SLUG || input.programId === PALEMBANG_LEGACY_PROGRAM_SLUG
       ? PALEMBANG_PROGRAM_ID
       : input.programId === DEFAULT_PROGRAM.slug
         ? DEFAULT_PROGRAM.id
@@ -1904,7 +1957,7 @@ export async function bootstrapAdminEnvironment(): Promise<void> {
     handleFirestoreError(error, OperationType.WRITE, `programs/${DEFAULT_PROGRAM.id}`);
   }
 
-  // Ensure Palembang 2027 multi-city program exists in Firestore (never touches Jambi)
+  // Ensure Palembang 2027 multi-city program exists & is migrated to V8 Feb 2–4 2027 in Firestore (never touches Jambi or participant records)
   const palRef = doc(db, 'programs', DEFAULT_PALEMBANG_PROGRAM.id);
   try {
     const palSnap = await getDoc(palRef);
@@ -1917,11 +1970,39 @@ export async function bootstrapAdminEnvironment(): Promise<void> {
     } else {
       const existingPal = palSnap.data() as Partial<Program>;
       const palPatch: Record<string, unknown> = {};
-      if (!existingPal.bannerUrl) {
-        palPatch.bannerUrl = DEFAULT_PALEMBANG_PROGRAM.bannerUrl;
+      if ((existingPal.slug || '').trim() === PALEMBANG_LEGACY_PROGRAM_SLUG) {
+        palPatch.slug = DEFAULT_PALEMBANG_PROGRAM.slug;
+      }
+      if (
+        isLegacyPalembangDateLabel(existingPal.dateLabel) ||
+        existingPal.startDateIso === '2027-01-01T08:00:00+07:00'
+      ) {
+        palPatch.dateLabel = DEFAULT_PALEMBANG_PROGRAM.dateLabel;
+        palPatch.startDateIso = DEFAULT_PALEMBANG_PROGRAM.startDateIso;
+        palPatch.endDateIso = DEFAULT_PALEMBANG_PROGRAM.endDateIso;
+        palPatch.durationLabel = DEFAULT_PALEMBANG_PROGRAM.durationLabel;
+        palPatch.daySchedules = DEFAULT_PALEMBANG_PROGRAM.daySchedules;
+        palPatch.facilities = DEFAULT_PALEMBANG_PROGRAM.facilities;
+        palPatch.fridayBreakNote = '';
+      }
+      if (isLegacyV6PalembangPromoConfig(existingPal.promoConfig)) {
+        palPatch.promoConfig = DEFAULT_PALEMBANG_PROGRAM.promoConfig;
+      }
+      if ((existingPal.bannerUrl || '').trim() === PALEMBANG_LEGACY_JAN_BANNER_URL) {
+        palPatch.bannerUrl = '';
       }
       if (!Array.isArray(existingPal.hotelGallery) || existingPal.hotelGallery.length === 0) {
         palPatch.hotelGallery = DEFAULT_PALEMBANG_PROGRAM.hotelGallery;
+      }
+      if (existingPal.whatsappMessage?.includes('1–3 Januari 2027')) {
+        palPatch.whatsappMessage = DEFAULT_PALEMBANG_PROGRAM.whatsappMessage;
+      }
+      if (
+        existingPal.seoTitle === 'Pelatihan AI Palembang 2027 | SAKITA Intensive AI Bootcamp' ||
+        existingPal.seoDescription?.includes('1–3 Januari 2027')
+      ) {
+        palPatch.seoTitle = DEFAULT_PALEMBANG_PROGRAM.seoTitle;
+        palPatch.seoDescription = DEFAULT_PALEMBANG_PROGRAM.seoDescription;
       }
       if (Object.keys(palPatch).length > 0) {
         await updateDoc(palRef, {

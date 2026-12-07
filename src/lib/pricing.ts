@@ -9,7 +9,10 @@ import type {
 
 export const FLAGSHIP_PROGRAM_ID = 'sakita-2026-batch-1';
 export const PALEMBANG_PROGRAM_ID = 'sakita-palembang-2027-batch-1';
-export const PALEMBANG_PROGRAM_SLUG = 'bootcamp-palembang-januari-2027';
+export const PALEMBANG_PROGRAM_SLUG = 'bootcamp-palembang-februari-2027';
+export const PALEMBANG_LEGACY_PROGRAM_SLUG = 'bootcamp-palembang-januari-2027';
+export const PALEMBANG_LEGACY_JAN_BANNER_URL =
+  '/assets/aistudio/Poster_Bootcamp_AI_Sekolah_AI_Kita_Palembang_db8b08e0.png';
 
 export const DEFAULT_JAMBI_PROMO_CONFIG: ProgramPromoConfig = {
   enabled: true,
@@ -37,13 +40,13 @@ export const DEFAULT_PALEMBANG_PROMO_CONFIG: ProgramPromoConfig = {
   name: 'EARLY BIRD SPECIAL',
   title: 'Investasi Keterampilan Masa Depan',
   description:
-    'Nikmati harga promo Rp1.950.000 (hemat Rp550.000) hanya hingga 25 Desember 2026.',
-  normalPriceNotice: 'Harga normal Rp2.500.000 berlaku mulai 26 Desember 2026.',
+    'Nikmati harga promo Rp1.950.000 (hemat Rp550.000) hanya hingga 15 Januari 2027.',
+  normalPriceNotice: 'Harga normal Rp2.500.000 berlaku mulai 16 Januari 2027.',
   termsNotice:
-    'Harga promo berlaku bagi peserta yang menyelesaikan pembayaran paling lambat 25 Desember 2026 pukul 23.59 WIB. Pendaftaran tanpa pembayaran tidak mengunci harga promo. Biaya pelatihan tidak termasuk penginapan.',
+    'Harga promo berlaku bagi peserta yang menyelesaikan pembayaran paling lambat 15 Januari 2027 pukul 23.59 WIB. Pendaftaran tanpa pembayaran tidak mengunci harga promo. Biaya pelatihan tidak termasuk penginapan.',
   ctaLabel: 'Daftar & Amankan Harga Promo',
   startDate: '',
-  endDate: '2026-12-25',
+  endDate: '2027-01-15',
   endTime: '23:59:59',
   timezone: 'Asia/Jakarta',
   showCountdown: true,
@@ -148,20 +151,38 @@ export function isLegacyV3JambiPromoConfig(promo?: ProgramPromoConfig | null): b
   return isOldCutoff && mentionsOldPrice;
 }
 
+export function isLegacyV6PalembangPromoConfig(promo?: ProgramPromoConfig | null): boolean {
+  if (!promo) return false;
+  const endDate = (promo.endDate || '').trim();
+  const desc = promo.description || '';
+  const notice = promo.normalPriceNotice || '';
+  return (
+    endDate === '2026-12-25' ||
+    desc.includes('25 Desember 2026') ||
+    notice.includes('26 Desember 2026')
+  );
+}
+
 export function getProgramPromoConfig(program?: Program | null): ProgramPromoConfig {
+  const isPalembang = Boolean(
+    program &&
+      (program.id === PALEMBANG_PROGRAM_ID ||
+        program.slug === PALEMBANG_PROGRAM_SLUG ||
+        program.slug === PALEMBANG_LEGACY_PROGRAM_SLUG),
+  );
   if (program?.promoConfig) {
     if (program.id === FLAGSHIP_PROGRAM_ID && isLegacyV3JambiPromoConfig(program.promoConfig)) {
       return { ...DEFAULT_JAMBI_PROMO_CONFIG };
+    }
+    if (isPalembang && isLegacyV6PalembangPromoConfig(program.promoConfig)) {
+      return { ...DEFAULT_PALEMBANG_PROMO_CONFIG };
     }
     return {
       ...DEFAULT_INACTIVE_PROMO_CONFIG,
       ...program.promoConfig,
     };
   }
-  if (
-    program &&
-    (program.id === PALEMBANG_PROGRAM_ID || program.slug === PALEMBANG_PROGRAM_SLUG)
-  ) {
+  if (isPalembang) {
     return { ...DEFAULT_PALEMBANG_PROMO_CONFIG };
   }
   if (!program || program.id === FLAGSHIP_PROGRAM_ID) {

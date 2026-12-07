@@ -18,6 +18,7 @@ import { useToast } from '../../context/ToastContext';
 import {
   getParticipantPackageInfo,
   isAffectedLegacyJambiParticipant,
+  isAffectedPalembangScheduleParticipant,
   PROFESSION_OPTIONS,
 } from '../../lib/defaults';
 import {
@@ -50,7 +51,9 @@ export function AdminParticipants({ programs, registrations }: AdminParticipants
   const [packageFilter, setPackageFilter] = useState<'all' | TrainingPackageCode | 'legacy'>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | PaymentStatus>('all');
   const [professionFilter, setProfessionFilter] = useState<string>('all');
-  const [affectedFilter, setAffectedFilter] = useState<'all' | 'needs_confirmation' | 'confirmed'>('all');
+  const [affectedFilter, setAffectedFilter] = useState<
+    'all' | 'needs_confirmation' | 'confirmed' | 'palembang_schedule'
+  >('all');
   const [sortField, setSortField] = useState<'createdAt' | 'fullName' | 'registrationNumber'>('createdAt');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
   const [page, setPage] = useState(1);
@@ -77,6 +80,15 @@ export function AdminParticipants({ programs, registrations }: AdminParticipants
       registrations.filter(
         (r) =>
           isAffectedLegacyJambiParticipant(r) && r.adminConfirmationStatus !== 'confirmed',
+      ).length,
+    [registrations],
+  );
+
+  const palembangAffectedPendingCount = useMemo(
+    () =>
+      registrations.filter(
+        (r) =>
+          isAffectedPalembangScheduleParticipant(r) && r.adminConfirmationStatus !== 'confirmed',
       ).length,
     [registrations],
   );
@@ -126,7 +138,14 @@ export function AdminParticipants({ programs, registrations }: AdminParticipants
           return false;
         }
       } else if (affectedFilter === 'confirmed') {
-        if (!isAffectedLegacyJambiParticipant(r) || r.adminConfirmationStatus !== 'confirmed') {
+        if (
+          (!isAffectedLegacyJambiParticipant(r) && !isAffectedPalembangScheduleParticipant(r)) ||
+          r.adminConfirmationStatus !== 'confirmed'
+        ) {
+          return false;
+        }
+      } else if (affectedFilter === 'palembang_schedule') {
+        if (!isAffectedPalembangScheduleParticipant(r)) {
           return false;
         }
       }
@@ -403,6 +422,39 @@ export function AdminParticipants({ programs, registrations }: AdminParticipants
             {affectedFilter === 'needs_confirmation'
               ? 'Tampilkan Semua Peserta'
               : `Filter Peserta Terdampak (${affectedPendingCount})`}
+          </button>
+        </div>
+      )}
+
+      {/* Affected Palembang Schedule-Change Participants Banner (Manual Admin Notification Only) */}
+      {palembangAffectedPendingCount > 0 && (
+        <div className="no-print flex flex-wrap items-center justify-between gap-3 rounded-xl border border-sky-300 bg-sky-50 px-4 py-3.5 text-xs text-sky-950">
+          <div className="flex items-start gap-2.5">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-sky-600" />
+            <div>
+              <p className="font-semibold">
+                {palembangAffectedPendingCount} Peserta Palembang Terdampak Perubahan Jadwal (1–3 Jan 2027 → 2–4 Feb 2027)
+              </p>
+              <p className="mt-0.5 text-sky-900/80">
+                Data pendaftaran, invoice historis, dan bukti pembayaran tetap aman tanpa diubah.
+                Sistem tidak mengirim notifikasi otomatis — silakan tinjau detail peserta lalu
+                hubungi secara manual atas persetujuan admin.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setAffectedFilter((prev) =>
+                prev === 'palembang_schedule' ? 'all' : 'palembang_schedule',
+              );
+              setPage(1);
+            }}
+            className="inline-flex h-8 shrink-0 items-center rounded-lg bg-sky-700 px-3 text-xs font-semibold text-white hover:bg-sky-800"
+          >
+            {affectedFilter === 'palembang_schedule'
+              ? 'Tampilkan Semua Peserta'
+              : `Filter Peserta Palembang Terdampak (${palembangAffectedPendingCount})`}
           </button>
         </div>
       )}
@@ -863,6 +915,64 @@ export function AdminParticipants({ programs, registrations }: AdminParticipants
                       Tandai Perlu Konfirmasi Ulang
                     </button>
                   )}
+                </div>
+              </div>
+            )}
+
+            {/* Palembang Schedule-Change Affected Participant Panel (Manual Admin Outreach Only) */}
+            {isAffectedPalembangScheduleParticipant(detailTarget) && (
+              <div className="mt-5 rounded-xl border border-sky-300 bg-sky-50/80 p-4 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="inline-flex items-center gap-1.5 font-semibold text-sky-950">
+                    {detailTarget.adminConfirmationStatus === 'confirmed' ? (
+                      <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                    ) : (
+                      <AlertTriangle className="h-4 w-4 text-sky-600" />
+                    )}
+                    <span>
+                      {detailTarget.adminConfirmationStatus === 'confirmed'
+                        ? 'Perubahan Jadwal Palembang — Sudah Dikonfirmasi Admin'
+                        : 'Peserta Terdampak Perubahan Jadwal Palembang (2–4 Feb 2027)'}
+                    </span>
+                  </p>
+                </div>
+                <p className="mt-1 text-sky-900/85">
+                  Peserta mendaftar sebelum jadwal Palembang diperbarui dari 1–3 Januari 2027
+                  menjadi <strong>Selasa–Kamis, 2–4 Februari 2027</strong> di Hayo Hotel Palembang.
+                  Riwayat pembayaran tetap aman. Gunakan tombol WhatsApp di bawah untuk mengirim
+                  pemberitahuan secara manual setelah disetujui admin:
+                </p>
+                <textarea
+                  rows={2}
+                  value={confirmationNoteInput}
+                  onChange={(e) => setConfirmationNoteInput(e.target.value)}
+                  placeholder="Contoh: Sudah diinformasikan via WA mengenai jadwal baru 2–4 Februari 2027..."
+                  className="mt-2.5 w-full rounded-lg border border-sky-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-slate-900 focus:outline-none"
+                />
+                <div className="mt-2.5 flex flex-wrap gap-2">
+                  <a
+                    href={toWhatsappLink(
+                      detailTarget.whatsapp,
+                      `Assalamu'alaikum Bapak/Ibu ${detailTarget.fullName}, kami dari panitia SEKOLAH AI KITA (SAKITA) menginformasikan pembaruan jadwal SAKITA Intensive AI Bootcamp Palembang 2027 (No. Reg: ${detailTarget.registrationNumber}) menjadi Selasa–Kamis, 2–4 Februari 2027 (08.00–17.00 WIB) di Hayo Hotel Palembang. Data pendaftaran dan pembayaran Anda tetap aman. Mohon konfirmasi kesediaannya ya, terima kasih.`,
+                    )}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-emerald-600 px-3 text-xs font-semibold text-white hover:bg-emerald-700"
+                  >
+                    <MessageCircle className="h-3.5 w-3.5" />
+                    <span>Hubungi via WhatsApp (Manual)</span>
+                  </a>
+                  <button
+                    type="button"
+                    disabled={savingConfirmation}
+                    onClick={() => void handleUpdateLegacyConfirmation('confirmed')}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-sky-700 px-3 text-xs font-semibold text-white hover:bg-sky-800 disabled:opacity-50"
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    <span>
+                      {savingConfirmation ? 'Menyimpan...' : 'Tandai Sudah Dikonfirmasi'}
+                    </span>
+                  </button>
                 </div>
               </div>
             )}

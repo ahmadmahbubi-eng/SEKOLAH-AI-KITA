@@ -3,6 +3,7 @@ import { MotionConfig } from 'motion/react';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ToastProvider } from './context/ToastContext';
 import { trackMetaPageView } from './lib/metaPixel';
+import { PALEMBANG_LEGACY_PROGRAM_SLUG, PALEMBANG_PROGRAM_SLUG } from './lib/pricing';
 import { LandingPage } from './pages/LandingPage';
 
 const AboutSakitaPage = lazy(() =>
@@ -74,6 +75,25 @@ function AppRouter() {
 
   const url = new URL(locationPath, window.location.origin);
   const pathname = url.pathname.replace(/\/+$/, '') || '/';
+
+  // Client-side permanent redirect from legacy Palembang Jan 2027 URL -> Feb 2027 URL (preserves UTM query params)
+  useEffect(() => {
+    const lower = pathname.toLowerCase();
+    for (const prefix of ['/pelatihan/', '/event/', '/program/']) {
+      if (lower === `${prefix}${PALEMBANG_LEGACY_PROGRAM_SLUG}`) {
+        const nextUrl = `/pelatihan/${PALEMBANG_PROGRAM_SLUG}${url.search}`;
+        window.history.replaceState({}, '', nextUrl);
+        setLocationPath(nextUrl);
+        return;
+      }
+      if (lower === `${prefix}${PALEMBANG_LEGACY_PROGRAM_SLUG}/daftar`) {
+        const nextUrl = `/pelatihan/${PALEMBANG_PROGRAM_SLUG}/daftar${url.search}`;
+        window.history.replaceState({}, '', nextUrl);
+        setLocationPath(nextUrl);
+        return;
+      }
+    }
+  }, [pathname, url.search]);
 
   if (pathname === '/admin/login') {
     return (

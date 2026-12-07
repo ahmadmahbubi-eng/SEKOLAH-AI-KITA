@@ -1008,7 +1008,7 @@ export function AdminPrograms({
               MULTI-CITY EDITION · PALEMBANG 2027 SIAP DISINKRONKAN
             </p>
             <p className="mt-1 text-xs leading-relaxed text-slate-700">
-              Template <strong>SAKITA INTENSIVE AI BOOTCAMP PALEMBANG 2027</strong> (1–3 Januari 2027 · Hayo Hotel Palembang · Promo s.d. 25 Desember 2026) belum tersimpan di Firestore. Klik tombol di samping untuk menyimpannya dalam status <strong>Draft (Preview)</strong> tanpa mengubah data pelatihan Jambi.
+              Template <strong>SAKITA INTENSIVE AI BOOTCAMP PALEMBANG 2027</strong> (2–4 Februari 2027 · Hayo Hotel Palembang · Promo s.d. 15 Januari 2027) belum tersimpan di Firestore. Klik tombol di samping untuk menyimpannya tanpa mengubah data pelatihan Jambi.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
