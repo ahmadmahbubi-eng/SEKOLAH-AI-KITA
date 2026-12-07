@@ -19,6 +19,20 @@ export type ProgramStatus = 'open' | 'upcoming' | 'closed' | 'archived';
 
 export type ProgramFormat = 'offline' | 'online' | 'hybrid';
 
+export type ProgramType =
+  | 'free_zoom_class'
+  | 'online_intensive_class'
+  | 'offline_intensive_bootcamp'
+  | 'specialized_ai_class'
+  | 'corporate_institutional_training';
+
+export type FreeRedirectMode = 'form' | 'whatsapp' | 'confirmation' | 'external';
+
+export type AiToolCategory =
+  | 'assistant_productivity'
+  | 'application_development'
+  | 'creative_multimedia';
+
 export type TrainingPackageCode = string;
 
 export type PromoStatus = 'auto' | 'active' | 'paused' | 'ended';
@@ -105,6 +119,7 @@ export interface DemoAppItem {
   faviconUrl?: string;
   screenshotSource?: DemoScreenshotSource;
   previewUpdatedAt?: string;
+  videoPreviewUrl?: string;
   createdAt?: Timestamp | unknown;
   updatedAt?: Timestamp | unknown;
 }
@@ -275,6 +290,14 @@ export interface Program {
   whatsappGroupUrl?: string;
   seoTitle?: string;
   seoDescription?: string;
+  programType?: ProgramType;
+  isFree?: boolean;
+  learningTrackId?: string;
+  freeRedirectMode?: FreeRedirectMode;
+  freeRedirectUrl?: string;
+  freeTimeLabel?: string;
+  freeTargetAudience?: string;
+  freeAccessNote?: string;
   createdAt?: Timestamp | unknown;
   updatedAt?: Timestamp | unknown;
 }
@@ -458,3 +481,92 @@ export interface AdminUserRecord {
   createdAt?: Timestamp | unknown;
   updatedAt?: Timestamp | unknown;
 }
+
+export interface InstitutionAdvantageItem {
+  title: string;
+  description: string;
+}
+
+export interface InstitutionProfile {
+  id: string;
+  brandName: string;
+  shortName: string;
+  tagline: string;
+  homeLabel: string;
+  homeHeadline: string;
+  homeDescription: string;
+  homePrinciples: string[];
+  aboutTitle: string;
+  aboutHeadline: string;
+  whatIsSakitaTitle: string;
+  whatIsSakitaParagraphs: string[];
+  whyFoundedTitle: string;
+  whyFoundedParagraphs: string[];
+  philosophyHeadline: string;
+  philosophyParagraphs: string[];
+  philosophyPrinciples: string[];
+  philosophyNote: string;
+  vision: string;
+  missions: string[];
+  advantagesTitle: string;
+  advantages: InstitutionAdvantageItem[];
+  founderLabel: string;
+  founderTitle: string;
+  founderName: string;
+  founderRole: string;
+  founderProfession: string;
+  founderPhotoUrl: string;
+  founderBioParagraphs: string[];
+  founderMessageTitle: string;
+  founderMessageParagraphs: string[];
+  founderMessageQuote: string;
+  closingTitle: string;
+  closingParagraphs: string[];
+  closingHeadline: string;
+  contactTitle: string;
+  contactWhatsapp: string;
+  contactWebsite: string;
+  institutionalCoverUrl: string;
+  updatedAt?: Timestamp | unknown;
+}
+
+export interface LearningTrack {
+  id: string;
+  number: string;
+  name: string;
+  fieldTitle: string;
+  description: string;
+  icon: string;
+  orderNumber: number;
+  isActive: boolean;
+  linkedProgramIds?: string[];
+  createdAt?: Timestamp | unknown;
+  updatedAt?: Timestamp | unknown;
+}
+
+export interface AiToolItem {
+  id: string;
+  name: string;
+  category: AiToolCategory;
+  description: string;
+  logoUrl: string;
+  officialUrl: string;
+  orderNumber: number;
+  isActive: boolean;
+  createdAt?: Timestamp | unknown;
+  updatedAt?: Timestamp | unknown;
+}
+
+export interface FreeClassRegistration {
+  id: string;
+  programId: string;
+  programName: string;
+  fullName: string;
+  whatsapp: string;
+  email: string;
+  profession: string;
+  city: string;
+  institution?: string;
+  createdAt?: Timestamp | unknown;
+}
+

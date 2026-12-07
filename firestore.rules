@@ -85,6 +85,8 @@ service cloud.firestore {
           'bannerUrl', 'headline', 'subheadline', 'targetAudience',
           'category', 'format', 'eventType', 'mentorIds', 'packages', 'promoConfig',
           'daySchedules', 'whatsappGroupUrl', 'seoTitle', 'seoDescription',
+          'programType', 'isFree', 'learningTrackId', 'freeRedirectMode',
+          'freeRedirectUrl', 'freeTimeLabel', 'freeTargetAudience', 'freeAccessNote',
           'createdAt', 'updatedAt'
         ])
         && isValidId(data.id)
@@ -104,7 +106,7 @@ service cloud.firestore {
         && data.waitlistCount is number && data.waitlistCount >= 0 && data.waitlistCount <= 10000
         && data.registrationSeq is number && data.registrationSeq >= 0 && data.registrationSeq <= 999999
         && data.reservationHours is number && data.reservationHours >= 1 && data.reservationHours <= 720
-        && data.projectCount is number && data.projectCount >= 1 && data.projectCount <= 100
+        && data.projectCount is number && data.projectCount >= 0 && data.projectCount <= 100
         && data.targetRevenue is number && data.targetRevenue >= 0
         && data.status in ['open', 'upcoming', 'closed', 'archived']
         && data.isFeatured is bool
@@ -126,6 +128,14 @@ service cloud.firestore {
         && (!('whatsappGroupUrl' in data) || (isValidString(data.whatsappGroupUrl, 0, 500) && (data.whatsappGroupUrl == '' || data.whatsappGroupUrl.matches('^https://.+'))))
         && (!('seoTitle' in data) || isValidString(data.seoTitle, 0, 180))
         && (!('seoDescription' in data) || isValidString(data.seoDescription, 0, 320))
+        && (!('programType' in data) || data.programType in ['free_zoom_class', 'online_intensive_class', 'offline_intensive_bootcamp', 'specialized_ai_class', 'corporate_institutional_training'])
+        && (!('isFree' in data) || data.isFree is bool)
+        && (!('learningTrackId' in data) || isValidString(data.learningTrackId, 0, 100))
+        && (!('freeRedirectMode' in data) || data.freeRedirectMode in ['form', 'whatsapp', 'confirmation', 'external'])
+        && (!('freeRedirectUrl' in data) || (isValidString(data.freeRedirectUrl, 0, 500) && (data.freeRedirectUrl == '' || data.freeRedirectUrl.matches('^https?://.+'))))
+        && (!('freeTimeLabel' in data) || isValidString(data.freeTimeLabel, 0, 120))
+        && (!('freeTargetAudience' in data) || isValidString(data.freeTargetAudience, 0, 300))
+        && (!('freeAccessNote' in data) || isValidString(data.freeAccessNote, 0, 500))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -494,7 +504,7 @@ service cloud.firestore {
           'id', 'orderNumber', 'name', 'subtitle', 'category', 'description',
           'features', 'icon', 'status', 'demoUrl', 'screenshotUrl', 'isVisible',
           'domain', 'pageTitle', 'metaDescription', 'ogTitle', 'ogDescription',
-          'ogImageUrl', 'faviconUrl', 'screenshotSource', 'previewUpdatedAt',
+          'ogImageUrl', 'faviconUrl', 'screenshotSource', 'previewUpdatedAt', 'videoPreviewUrl',
           'createdAt', 'updatedAt'
         ])
         && isValidId(data.id) && data.id.size() >= 2 && data.id.size() <= 100
@@ -520,8 +530,137 @@ service cloud.firestore {
         && (!('faviconUrl' in data) || (isValidString(data.faviconUrl, 0, 500) && (data.faviconUrl == '' || data.faviconUrl.matches('^https://.+'))))
         && (!('screenshotSource' in data) || isValidString(data.screenshotSource, 0, 40))
         && (!('previewUpdatedAt' in data) || isValidString(data.previewUpdatedAt, 0, 60))
+        && (!('videoPreviewUrl' in data) || (isValidString(data.videoPreviewUrl, 0, 500) && (data.videoPreviewUrl == '' || data.videoPreviewUrl.matches('^https?://.+'))))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
+    }
+
+    function isValidInstitutionProfile(data) {
+      return data.keys().hasAll([
+          'id', 'brandName', 'shortName', 'tagline', 'vision', 'missions', 'founderName', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'brandName', 'shortName', 'tagline',
+          'homeLabel', 'homeHeadline', 'homeDescription', 'homePrinciples',
+          'aboutTitle', 'aboutHeadline',
+          'whatIsSakitaTitle', 'whatIsSakitaParagraphs',
+          'whyFoundedTitle', 'whyFoundedParagraphs',
+          'philosophyHeadline', 'philosophyParagraphs', 'philosophyPrinciples', 'philosophyNote',
+          'vision', 'missions',
+          'advantagesTitle', 'advantages',
+          'founderLabel', 'founderTitle', 'founderName', 'founderRole', 'founderProfession',
+          'founderPhotoUrl', 'founderBioParagraphs',
+          'founderMessageTitle', 'founderMessageParagraphs', 'founderMessageQuote',
+          'closingTitle', 'closingParagraphs', 'closingHeadline',
+          'contactTitle', 'contactWhatsapp', 'contactWebsite', 'institutionalCoverUrl',
+          'updatedAt'
+        ])
+        && data.id == 'default'
+        && isValidString(data.brandName, 2, 120)
+        && isValidString(data.shortName, 2, 40)
+        && isValidString(data.tagline, 2, 180)
+        && (!('homeLabel' in data) || isValidString(data.homeLabel, 0, 80))
+        && (!('homeHeadline' in data) || isValidString(data.homeHeadline, 0, 240))
+        && (!('homeDescription' in data) || isValidString(data.homeDescription, 0, 1000))
+        && (!('homePrinciples' in data) || (data.homePrinciples is list && data.homePrinciples.size() <= 6 && (data.homePrinciples.size() == 0 || data.homePrinciples[0] is string)))
+        && (!('aboutTitle' in data) || isValidString(data.aboutTitle, 0, 140))
+        && (!('aboutHeadline' in data) || isValidString(data.aboutHeadline, 0, 240))
+        && (!('whatIsSakitaTitle' in data) || isValidString(data.whatIsSakitaTitle, 0, 160))
+        && (!('whatIsSakitaParagraphs' in data) || (data.whatIsSakitaParagraphs is list && data.whatIsSakitaParagraphs.size() <= 15 && (data.whatIsSakitaParagraphs.size() == 0 || data.whatIsSakitaParagraphs[0] is string)))
+        && (!('whyFoundedTitle' in data) || isValidString(data.whyFoundedTitle, 0, 160))
+        && (!('whyFoundedParagraphs' in data) || (data.whyFoundedParagraphs is list && data.whyFoundedParagraphs.size() <= 20 && (data.whyFoundedParagraphs.size() == 0 || data.whyFoundedParagraphs[0] is string)))
+        && (!('philosophyHeadline' in data) || isValidString(data.philosophyHeadline, 0, 240))
+        && (!('philosophyParagraphs' in data) || (data.philosophyParagraphs is list && data.philosophyParagraphs.size() <= 15 && (data.philosophyParagraphs.size() == 0 || data.philosophyParagraphs[0] is string)))
+        && (!('philosophyPrinciples' in data) || (data.philosophyPrinciples is list && data.philosophyPrinciples.size() <= 12 && (data.philosophyPrinciples.size() == 0 || data.philosophyPrinciples[0] is string)))
+        && (!('philosophyNote' in data) || isValidString(data.philosophyNote, 0, 600))
+        && isValidString(data.vision, 5, 1000)
+        && data.missions is list && data.missions.size() <= 15
+        && (data.missions.size() == 0 || data.missions[0] is string)
+        && (!('advantagesTitle' in data) || isValidString(data.advantagesTitle, 0, 160))
+        && (!('advantages' in data) || (data.advantages is list && data.advantages.size() <= 15 && (data.advantages.size() == 0 || data.advantages[0] is map)))
+        && (!('founderLabel' in data) || isValidString(data.founderLabel, 0, 80))
+        && (!('founderTitle' in data) || isValidString(data.founderTitle, 0, 160))
+        && isValidString(data.founderName, 2, 140)
+        && (!('founderRole' in data) || isValidString(data.founderRole, 0, 140))
+        && (!('founderProfession' in data) || isValidString(data.founderProfession, 0, 180))
+        && (!('founderPhotoUrl' in data) || isValidString(data.founderPhotoUrl, 0, 500))
+        && (!('founderBioParagraphs' in data) || (data.founderBioParagraphs is list && data.founderBioParagraphs.size() <= 15 && (data.founderBioParagraphs.size() == 0 || data.founderBioParagraphs[0] is string)))
+        && (!('founderMessageTitle' in data) || isValidString(data.founderMessageTitle, 0, 160))
+        && (!('founderMessageParagraphs' in data) || (data.founderMessageParagraphs is list && data.founderMessageParagraphs.size() <= 20 && (data.founderMessageParagraphs.size() == 0 || data.founderMessageParagraphs[0] is string)))
+        && (!('founderMessageQuote' in data) || isValidString(data.founderMessageQuote, 0, 600))
+        && (!('closingTitle' in data) || isValidString(data.closingTitle, 0, 160))
+        && (!('closingParagraphs' in data) || (data.closingParagraphs is list && data.closingParagraphs.size() <= 12 && (data.closingParagraphs.size() == 0 || data.closingParagraphs[0] is string)))
+        && (!('closingHeadline' in data) || isValidString(data.closingHeadline, 0, 240))
+        && (!('contactTitle' in data) || isValidString(data.contactTitle, 0, 160))
+        && (!('contactWhatsapp' in data) || isValidString(data.contactWhatsapp, 0, 40))
+        && (!('contactWebsite' in data) || isValidString(data.contactWebsite, 0, 200))
+        && (!('institutionalCoverUrl' in data) || isValidString(data.institutionalCoverUrl, 0, 500))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLearningTrack(data) {
+      return data.keys().hasAll([
+          'id', 'number', 'name', 'fieldTitle', 'description', 'icon',
+          'orderNumber', 'isActive', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'number', 'name', 'fieldTitle', 'description', 'icon',
+          'orderNumber', 'isActive', 'linkedProgramIds', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id) && data.id.size() >= 2 && data.id.size() <= 100
+        && isValidString(data.number, 1, 10)
+        && isValidString(data.name, 2, 120)
+        && isValidString(data.fieldTitle, 2, 140)
+        && isValidString(data.description, 5, 800)
+        && isValidString(data.icon, 0, 40)
+        && data.orderNumber is number && data.orderNumber >= 1 && data.orderNumber <= 1000
+        && data.isActive is bool
+        && (!('linkedProgramIds' in data) || (data.linkedProgramIds is list && data.linkedProgramIds.size() <= 20 && (data.linkedProgramIds.size() == 0 || data.linkedProgramIds[0] is string)))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAiTool(data) {
+      return data.keys().hasAll([
+          'id', 'name', 'category', 'description', 'logoUrl', 'officialUrl',
+          'orderNumber', 'isActive', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'name', 'category', 'description', 'logoUrl', 'officialUrl',
+          'orderNumber', 'isActive', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id) && data.id.size() >= 2 && data.id.size() <= 100
+        && isValidString(data.name, 2, 120)
+        && data.category in ['assistant_productivity', 'application_development', 'creative_multimedia']
+        && isValidString(data.description, 0, 500)
+        && isValidString(data.logoUrl, 0, 500)
+        && isValidString(data.officialUrl, 0, 500)
+        && (data.officialUrl == '' || data.officialUrl.matches('^https?://.+'))
+        && data.orderNumber is number && data.orderNumber >= 1 && data.orderNumber <= 1000
+        && data.isActive is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFreeRegistration(data) {
+      return data.keys().hasAll([
+          'id', 'programId', 'programName', 'fullName', 'whatsapp',
+          'email', 'profession', 'city', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'programId', 'programName', 'fullName', 'whatsapp',
+          'email', 'profession', 'city', 'institution', 'createdAt'
+        ])
+        && isValidId(data.id) && data.id.size() >= 12
+        && isValidId(data.programId)
+        && isValidString(data.programName, 3, 180)
+        && isValidString(data.fullName, 2, 140)
+        && isValidString(data.whatsapp, 10, 20) && data.whatsapp.matches('^62[0-9]{8,15}$')
+        && isValidString(data.email, 5, 160)
+        && isValidString(data.profession, 2, 120)
+        && isValidString(data.city, 2, 100)
+        && (!('institution' in data) || isValidString(data.institution, 0, 180))
+        && data.createdAt is timestamp;
     }
 
     // =========================================================================
@@ -870,6 +1009,74 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time;
       allow delete: if isValidId(appId) && isAdmin();
+    }
+
+    // 15. Institution Profile (Permanent SAKITA institutional identity - Public get 'default', Admin write)
+    match /institution_profile/{profileId} {
+      allow get: if isValidId(profileId) && profileId == 'default';
+      allow list: if isAdmin();
+      allow create, update: if isValidId(profileId)
+        && profileId == 'default'
+        && isAdmin()
+        && isValidInstitutionProfile(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // 16. Learning Tracks (10 SAKITA AI Learning Categories - Public active read, Admin CRUD)
+    match /learning_tracks/{trackId} {
+      allow get: if isValidId(trackId) && (isAdmin() || resource == null || resource.data.isActive == true);
+      allow list: if isAdmin() || resource.data.isActive == true;
+      allow create: if isValidId(trackId)
+        && isAdmin()
+        && isValidLearningTrack(incoming())
+        && incoming().id == trackId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(trackId)
+        && isAdmin()
+        && isValidLearningTrack(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(trackId) && isAdmin();
+    }
+
+    // 17. AI Tools Ecosystem (Public active read, Admin CRUD)
+    match /ai_tools/{toolId} {
+      allow get: if isValidId(toolId) && (isAdmin() || resource == null || resource.data.isActive == true);
+      allow list: if isAdmin() || resource.data.isActive == true;
+      allow create: if isValidId(toolId)
+        && isAdmin()
+        && isValidAiTool(incoming())
+        && incoming().id == toolId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(toolId)
+        && isAdmin()
+        && isValidAiTool(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(toolId) && isAdmin();
+    }
+
+    // 18. Free Class Registrations (Strictly isolated from paid transactions; PII Admin-only read/list)
+    match /free_registrations/{registrationId} {
+      allow get: if isValidId(registrationId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(registrationId)
+        && isValidFreeRegistration(incoming())
+        && incoming().id == registrationId
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/programs/$(incoming().programId))
+        && get(/databases/$(database)/documents/programs/$(incoming().programId)).data.status == 'open'
+        && (
+          get(/databases/$(database)/documents/programs/$(incoming().programId)).data.isFree == true
+          || get(/databases/$(database)/documents/programs/$(incoming().programId)).data.programType == 'free_zoom_class'
+        );
+      allow update: if false;
+      allow delete: if isValidId(registrationId) && isAdmin();
     }
   }
 }

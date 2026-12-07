@@ -4,10 +4,13 @@ import {
   Award,
   Bell,
   BookOpen,
+  Building2,
   CheckSquare,
+  Cpu,
   ExternalLink,
   FileBarChart2,
   Globe,
+  Layers,
   LayoutDashboard,
   LayoutGrid,
   Loader2,
@@ -20,8 +23,11 @@ import {
   X,
 } from 'lucide-react';
 import { BrandMark } from '../components/BrandMark';
+import { AdminAiTools } from '../components/admin/AdminAiTools';
 import { AdminDemoApps } from '../components/admin/AdminDemoApps';
 import { AdminFinanceReports } from '../components/admin/AdminFinanceReports';
+import { AdminInstitutionProfile } from '../components/admin/AdminInstitutionProfile';
+import { AdminLearningTracks } from '../components/admin/AdminLearningTracks';
 import { AdminOverview } from '../components/admin/AdminOverview';
 import { AdminParticipants } from '../components/admin/AdminParticipants';
 import { AdminPrograms } from '../components/admin/AdminPrograms';
@@ -37,13 +43,22 @@ import {
   DEFAULT_PROGRAM,
   DEFAULT_WEBSITE_SETTINGS,
 } from '../lib/defaults';
+import { DEFAULT_INSTITUTION_PROFILE } from '../lib/institutionalDefaults';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
-import { normalizeDemoApp, normalizeTrainerProfile } from '../lib/sakitaService';
+import {
+  normalizeDemoApp,
+  normalizeInstitutionProfile,
+  normalizeTrainerProfile,
+} from '../lib/sakitaService';
 import type {
+  AiToolItem,
   AuditLog,
   BankSettings,
   CommunitySettings,
   DemoAppItem,
+  FreeClassRegistration,
+  InstitutionProfile,
+  LearningTrack,
   NotificationLog,
   NotificationSettings,
   Payment,
@@ -64,6 +79,9 @@ type AdminSection =
   | 'keuangan'
   | 'komunitas'
   | 'program'
+  | 'profil_sakita'
+  | 'bidang_ai'
+  | 'tools_ai'
   | 'galeri_aplikasi'
   | 'pemateri'
   | 'website'
@@ -82,7 +100,10 @@ const SIDEBAR_ITEMS: Array<{
   { id: 'keuangan', label: 'Keuangan', icon: Wallet },
   { id: 'komunitas', label: 'Komunitas', icon: MessageSquareHeart },
   { id: 'program', label: 'Program & Event', icon: BookOpen },
-  { id: 'galeri_aplikasi', label: 'Galeri Aplikasi', icon: LayoutGrid },
+  { id: 'profil_sakita', label: 'Profil SAKITA', icon: Building2 },
+  { id: 'bidang_ai', label: 'Bidang Pembelajaran', icon: Layers },
+  { id: 'tools_ai', label: 'Tools AI', icon: Cpu },
+  { id: 'galeri_aplikasi', label: 'Galeri Karya', icon: LayoutGrid },
   { id: 'pemateri', label: 'Manajemen Mentor', icon: Award },
   { id: 'website', label: 'Kelola Website', icon: Globe },
   { id: 'notifikasi', label: 'Notifikasi', icon: Bell },
@@ -99,6 +120,12 @@ export function AdminDashboardPage({ navigate }: AdminDashboardPageProps) {
   const [programs, setPrograms] = useState<Program[]>([]);
   const [demoApps, setDemoApps] = useState<DemoAppItem[]>([]);
   const [trainers, setTrainers] = useState<TrainerProfile[]>([]);
+  const [institutionProfile, setInstitutionProfile] = useState<InstitutionProfile>(
+    DEFAULT_INSTITUTION_PROFILE,
+  );
+  const [learningTracks, setLearningTracks] = useState<LearningTrack[]>([]);
+  const [aiTools, setAiTools] = useState<AiToolItem[]>([]);
+  const [freeRegistrations, setFreeRegistrations] = useState<FreeClassRegistration[]>([]);
   const [registrations, setRegistrations] = useState<Registration[]>([]);
   const [payments, setPayments] = useState<Payment[]>([]);
   const [websiteSettings, setWebsiteSettings] = useState<WebsiteSettings>(DEFAULT_WEBSITE_SETTINGS);
@@ -247,6 +274,58 @@ export function AdminDashboardPage({ navigate }: AdminDashboardPageProps) {
           setAuditLogs(snap.docs.map((d) => d.data() as AuditLog));
         },
         (err) => handleFirestoreError(err, OperationType.LIST, 'audit_logs'),
+      ),
+    );
+
+    unsubs.push(
+      onSnapshot(
+        doc(db, 'institution_profile', 'default'),
+        (snap) => {
+          if (snap.exists()) {
+            setInstitutionProfile(
+              normalizeInstitutionProfile(snap.data() as Partial<InstitutionProfile>),
+            );
+          }
+        },
+        (err) => handleFirestoreError(err, OperationType.GET, 'institution_profile/default'),
+      ),
+    );
+
+    unsubs.push(
+      onSnapshot(
+        collection(db, 'learning_tracks'),
+        (snap) => {
+          const list = snap.docs
+            .map((d) => ({ ...(d.data() as LearningTrack), id: d.id }))
+            .sort((a, b) => (a.orderNumber || 99) - (b.orderNumber || 99));
+          setLearningTracks(list);
+        },
+        (err) => handleFirestoreError(err, OperationType.LIST, 'learning_tracks'),
+      ),
+    );
+
+    unsubs.push(
+      onSnapshot(
+        collection(db, 'ai_tools'),
+        (snap) => {
+          const list = snap.docs
+            .map((d) => ({ ...(d.data() as AiToolItem), id: d.id }))
+            .sort((a, b) => (a.orderNumber || 99) - (b.orderNumber || 99));
+          setAiTools(list);
+        },
+        (err) => handleFirestoreError(err, OperationType.LIST, 'ai_tools'),
+      ),
+    );
+
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'free_registrations'), orderBy('createdAt', 'desc')),
+        (snap) => {
+          setFreeRegistrations(
+            snap.docs.map((d) => ({ ...(d.data() as FreeClassRegistration), id: d.id })),
+          );
+        },
+        (err) => handleFirestoreError(err, OperationType.LIST, 'free_registrations'),
       ),
     );
 
@@ -463,9 +542,21 @@ export function AdminDashboardPage({ navigate }: AdminDashboardPageProps) {
                 programs={programs}
                 trainers={trainers}
                 registrations={registrations}
+                learningTracks={learningTracks}
+                freeRegistrations={freeRegistrations}
                 onPreviewProgram={(slug) => navigate(`/event/${encodeURIComponent(slug)}`)}
               />
             )}
+
+            {section === 'profil_sakita' && (
+              <AdminInstitutionProfile profile={institutionProfile} />
+            )}
+
+            {section === 'bidang_ai' && (
+              <AdminLearningTracks tracks={learningTracks} programs={programs} />
+            )}
+
+            {section === 'tools_ai' && <AdminAiTools tools={aiTools} />}
 
             {section === 'galeri_aplikasi' && <AdminDemoApps demoApps={demoApps} />}
 

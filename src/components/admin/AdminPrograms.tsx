@@ -38,21 +38,34 @@ import {
 } from '../../lib/defaults';
 import { computeRemainingSeats, formatRupiah } from '../../lib/format';
 import {
+  DEFAULT_LEARNING_TRACKS,
+  PROGRAM_TYPE_OPTIONS,
+} from '../../lib/institutionalDefaults';
+import {
   DEFAULT_INACTIVE_PROMO_CONFIG,
   evaluateProgramPromo,
   formatIndoDateShort,
   getProgramPromoConfig,
   resolvePackagePricing,
 } from '../../lib/pricing';
-import { deleteProgram, saveProgram, uploadAdminAsset } from '../../lib/sakitaService';
+import {
+  deleteFreeClassRegistration,
+  deleteProgram,
+  saveProgram,
+  uploadAdminAsset,
+} from '../../lib/sakitaService';
 import { useServerClock } from '../../lib/serverClock';
 import { ResolvedAssetImage } from '../ResolvedAssetImage';
 import type {
+  FreeClassRegistration,
+  FreeRedirectMode,
+  LearningTrack,
   Program,
   ProgramDaySchedule,
   ProgramFormat,
   ProgramPromoConfig,
   ProgramStatus,
+  ProgramType,
   ProjectItem,
   PromoStatus,
   Registration,
@@ -65,6 +78,8 @@ interface AdminProgramsProps {
   programs: Program[];
   trainers?: TrainerProfile[];
   registrations?: Registration[];
+  learningTracks?: LearningTrack[];
+  freeRegistrations?: FreeClassRegistration[];
   onPreviewProgram?: (slug: string) => void;
 }
 
@@ -225,9 +240,12 @@ export function AdminPrograms({
   programs,
   trainers = [],
   registrations = [],
+  learningTracks = [],
+  freeRegistrations = [],
   onPreviewProgram,
 }: AdminProgramsProps) {
   const { toast } = useToast();
+  const trackOptions = learningTracks.length > 0 ? learningTracks : DEFAULT_LEARNING_TRACKS;
   const nowMs = useServerClock();
   const [statusFilter, setStatusFilter] = useState<'all' | ProgramStatus>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -1045,6 +1063,73 @@ export function AdminPrograms({
         )}
       </div>
 
+      {/* Free Zoom Class Registrants Panel (Isolated from Paid Registrations & Finance) */}
+      {freeRegistrations.length > 0 && (
+        <div className="rounded-2xl border border-slate-200 bg-white p-6">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
+            <div>
+              <p className="font-mono text-[11px] font-bold uppercase tracking-wider text-emerald-700">
+                PENDAFTAR KELAS GRATIS ({freeRegistrations.length})
+              </p>
+              <p className="mt-0.5 text-xs text-slate-500">
+                Data peserta Free Zoom Class dipisahkan dari transaksi berbayar &amp; laporan keuangan.
+              </p>
+            </div>
+          </div>
+          <div className="mt-4 overflow-x-auto">
+            <table className="w-full min-w-[640px] text-left text-xs">
+              <thead className="border-b border-slate-200 text-[11px] uppercase text-slate-500">
+                <tr>
+                  <th className="py-2 pr-3">Nama Peserta</th>
+                  <th className="py-2 pr-3">Kelas Gratis</th>
+                  <th className="py-2 pr-3">WhatsApp / Email</th>
+                  <th className="py-2 pr-3">Profesi &amp; Kota</th>
+                  <th className="py-2 text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {freeRegistrations.slice(0, 50).map((item) => (
+                  <tr key={item.id}>
+                    <td className="py-2.5 pr-3 font-semibold text-slate-900">
+                      {item.fullName}
+                      {item.institution && (
+                        <span className="block text-[11px] font-normal text-slate-500">
+                          {item.institution}
+                        </span>
+                      )}
+                    </td>
+                    <td className="py-2.5 pr-3 text-slate-700">{item.programName}</td>
+                    <td className="py-2.5 pr-3 font-mono text-[11px] text-slate-600">
+                      {item.whatsapp}
+                      <span className="block font-sans text-slate-500">{item.email}</span>
+                    </td>
+                    <td className="py-2.5 pr-3 text-slate-600">
+                      {item.profession} · {item.city}
+                    </td>
+                    <td className="py-2.5 text-right">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await deleteFreeClassRegistration(item);
+                            toast('success', 'Data pendaftar kelas gratis dihapus');
+                          } catch {
+                            toast('error', 'Gagal menghapus data pendaftar');
+                          }
+                        }}
+                        className="rounded-md border border-rose-200 px-2 py-1 text-[11px] font-semibold text-rose-600 hover:bg-rose-50"
+                      >
+                        Hapus
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
       {/* Delete Confirmation Modal */}
       {deleteTarget && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm">
@@ -1107,7 +1192,13 @@ export function AdminPrograms({
               {(
                 [
                   { id: 'info', label: '1. Info & Jadwal' },
-                  { id: 'paket', label: `2. Harga & Promosi (${(editing.program.packages || []).length})` },
+                  {
+                    id: 'paket',
+                    label:
+                      editing.program.isFree || editing.program.programType === 'free_zoom_class'
+                        ? '2. Pengaturan Kelas Gratis'
+                        : `2. Harga & Promosi (${(editing.program.packages || []).length})`,
+                  },
                   { id: 'mentor', label: '3. Mentor & Tampilan' },
                   { id: 'materi', label: `4. Materi (${editing.program.curriculum.length})` },
                   { id: 'fasilitas', label: '5. Fasilitas & SEO' },
@@ -1177,6 +1268,95 @@ export function AdminPrograms({
                   </div>
 
                   <div>
+                    <label className="block text-xs font-medium text-slate-700">
+                      Jenis Program SAKITA (V5.0)
+                    </label>
+                    <select
+                      value={editing.program.programType || 'offline_intensive_bootcamp'}
+                      onChange={(e) => {
+                        const nextType = e.target.value as ProgramType;
+                        const becomesFree = nextType === 'free_zoom_class';
+                        setEditing((prev) =>
+                          prev
+                            ? {
+                                ...prev,
+                                program: {
+                                  ...prev.program,
+                                  programType: nextType,
+                                  isFree: becomesFree ? true : Boolean(prev.program.isFree),
+                                  format: becomesFree ? 'online' : prev.program.format,
+                                  price: becomesFree ? 0 : prev.program.price,
+                                },
+                              }
+                            : null,
+                        );
+                      }}
+                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                    >
+                      {PROGRAM_TYPE_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700">
+                      Tipe Biaya Program
+                    </label>
+                    <select
+                      value={
+                        editing.program.isFree || editing.program.programType === 'free_zoom_class'
+                          ? 'free'
+                          : 'paid'
+                      }
+                      onChange={(e) => {
+                        const isFreeNext = e.target.value === 'free';
+                        setEditing((prev) =>
+                          prev
+                            ? {
+                                ...prev,
+                                program: {
+                                  ...prev.program,
+                                  isFree: isFreeNext,
+                                  programType: isFreeNext
+                                    ? 'free_zoom_class'
+                                    : prev.program.programType === 'free_zoom_class'
+                                      ? 'online_intensive_class'
+                                      : prev.program.programType,
+                                  price: isFreeNext ? 0 : prev.program.price || 1500000,
+                                },
+                              }
+                            : null,
+                        );
+                      }}
+                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                    >
+                      <option value="paid">Berbayar (Tampil di /pelatihan)</option>
+                      <option value="free">Gratis / Free Zoom Class (Tampil di /kelas-gratis)</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700">
+                      Bidang Pembelajaran AI
+                    </label>
+                    <select
+                      value={editing.program.learningTrackId || ''}
+                      onChange={(e) => updateProgramField('learningTrackId', e.target.value)}
+                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                    >
+                      <option value="">— Pilih Bidang Pembelajaran (Opsional) —</option>
+                      {trackOptions.map((track) => (
+                        <option key={track.id} value={track.id}>
+                          {track.number}. {track.name} ({track.fieldTitle})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
                     <label className="block text-xs font-medium text-slate-700">Kategori Pelatihan</label>
                     <select
                       value={editing.program.category || PROGRAM_CATEGORIES[0]}
@@ -1186,21 +1366,6 @@ export function AdminPrograms({
                       {PROGRAM_CATEGORIES.map((cat) => (
                         <option key={cat} value={cat}>
                           {cat}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700">Jenis Event</label>
-                    <select
-                      value={editing.program.eventType || PROGRAM_EVENT_TYPES[0]}
-                      onChange={(e) => updateProgramField('eventType', e.target.value)}
-                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
-                    >
-                      {PROGRAM_EVENT_TYPES.map((t) => (
-                        <option key={t} value={t}>
-                          {t}
                         </option>
                       ))}
                     </select>
@@ -1387,8 +1552,106 @@ export function AdminPrograms({
                 </div>
               )}
 
-              {/* TAB 2: HARGA & PROMOSI */}
+              {/* TAB 2: HARGA & PROMOSI (OR FREE ZOOM CLASS CONFIG WHEN GRATIS) */}
               {editorTab === 'paket' && (() => {
+                const isFreeProgram = Boolean(
+                  editing.program.isFree || editing.program.programType === 'free_zoom_class',
+                );
+                if (isFreeProgram) {
+                  return (
+                    <div className="space-y-4 rounded-xl border border-emerald-200 bg-emerald-50/40 p-5">
+                      <div>
+                        <p className="font-mono text-[11px] font-bold uppercase tracking-wider text-emerald-800">
+                          PENGATURAN KELAS GRATIS (FREE ZOOM CLASS)
+                        </p>
+                        <p className="mt-1 text-xs text-slate-600">
+                          Program ini berstatus <strong>GRATIS</strong> dan akan tampil di halaman{' '}
+                          <code>/kelas-gratis</code> tanpa proses pembayaran, harga, maupun promo.
+                          Link Zoom pribadi tidak ditampilkan di halaman publik.
+                        </p>
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700">
+                            Waktu Sesi (contoh: 19.30 – 21.00 WIB)
+                          </label>
+                          <input
+                            type="text"
+                            value={editing.program.freeTimeLabel || ''}
+                            onChange={(e) => updateProgramField('freeTimeLabel', e.target.value)}
+                            placeholder="19.30 – 21.00 WIB (Via Zoom)"
+                            className="mt-1 h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700">
+                            Target Peserta (Opsional)
+                          </label>
+                          <input
+                            type="text"
+                            value={editing.program.freeTargetAudience || ''}
+                            onChange={(e) =>
+                              updateProgramField('freeTargetAudience', e.target.value)
+                            }
+                            placeholder="Pemula, Guru, UMKM, Mahasiswa & Umum"
+                            className="mt-1 h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700">
+                            Mode Pendaftaran Tombol &ldquo;Daftar Gratis&rdquo;
+                          </label>
+                          <select
+                            value={editing.program.freeRedirectMode || 'form'}
+                            onChange={(e) =>
+                              updateProgramField(
+                                'freeRedirectMode',
+                                e.target.value as FreeRedirectMode,
+                              )
+                            }
+                            className="mt-1 h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
+                          >
+                            <option value="form">Form Pendaftaran Ringan SAKITA (Tersimpan di Admin)</option>
+                            <option value="whatsapp">Arahkan ke WhatsApp / Grup WhatsApp</option>
+                            <option value="confirmation">Halaman / Popup Konfirmasi Akses</option>
+                            <option value="external">Link Pendaftaran Eksternal</option>
+                          </select>
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700">
+                            Link Tujuan (Grup WA / Form Eksternal — Opsional)
+                          </label>
+                          <input
+                            type="url"
+                            value={editing.program.freeRedirectUrl || ''}
+                            onChange={(e) => updateProgramField('freeRedirectUrl', e.target.value)}
+                            placeholder="https://chat.whatsapp.com/... atau https://..."
+                            className="mt-1 h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-xs"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700">
+                          Pesan Konfirmasi &amp; Catatan Akses Setelah Daftar
+                        </label>
+                        <textarea
+                          rows={3}
+                          value={editing.program.freeAccessNote || ''}
+                          onChange={(e) => updateProgramField('freeAccessNote', e.target.value)}
+                          placeholder="Contoh: Silakan bergabung ke Grup WhatsApp peserta untuk menerima tautan Zoom 1 jam sebelum sesi dimulai."
+                          className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-3 text-xs"
+                        />
+                      </div>
+                    </div>
+                  );
+                }
+
                 const promoCfg = editing.program.promoConfig || getProgramPromoConfig(editing.program);
                 const previewPromoState = evaluateProgramPromo(editing.program, nowMs);
                 return (

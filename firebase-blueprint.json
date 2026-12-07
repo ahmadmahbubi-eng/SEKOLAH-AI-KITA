@@ -57,6 +57,14 @@
         "whatsappGroupUrl": { "type": "string", "maxLength": 500 },
         "seoTitle": { "type": "string", "maxLength": 180 },
         "seoDescription": { "type": "string", "maxLength": 320 },
+        "programType": { "type": "string", "enum": ["free_zoom_class", "online_intensive_class", "offline_intensive_bootcamp", "specialized_ai_class", "corporate_institutional_training"] },
+        "isFree": { "type": "boolean" },
+        "learningTrackId": { "type": "string", "maxLength": 100 },
+        "freeRedirectMode": { "type": "string", "enum": ["form", "whatsapp", "confirmation", "external"] },
+        "freeRedirectUrl": { "type": "string", "maxLength": 500 },
+        "freeTimeLabel": { "type": "string", "maxLength": 120 },
+        "freeTargetAudience": { "type": "string", "maxLength": 300 },
+        "freeAccessNote": { "type": "string", "maxLength": 500 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -491,6 +499,7 @@
         "faviconUrl": { "type": "string", "maxLength": 500 },
         "screenshotSource": { "type": "string", "maxLength": 40 },
         "previewUpdatedAt": { "type": "string", "maxLength": 60 },
+        "videoPreviewUrl": { "type": "string", "maxLength": 500 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -510,6 +519,109 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "InstitutionProfile": {
+      "title": "InstitutionProfile",
+      "description": "Profil lembaga permanen SEKOLAH AI KITA (identitas, filosofi, visi, misi, founder, kontak).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "brandName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "shortName": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "tagline": { "type": "string", "minLength": 2, "maxLength": 180 },
+        "homeLabel": { "type": "string", "maxLength": 80 },
+        "homeHeadline": { "type": "string", "maxLength": 240 },
+        "homeDescription": { "type": "string", "maxLength": 1000 },
+        "homePrinciples": { "type": "array" },
+        "aboutTitle": { "type": "string", "maxLength": 140 },
+        "aboutHeadline": { "type": "string", "maxLength": 240 },
+        "whatIsSakitaTitle": { "type": "string", "maxLength": 160 },
+        "whatIsSakitaParagraphs": { "type": "array" },
+        "whyFoundedTitle": { "type": "string", "maxLength": 160 },
+        "whyFoundedParagraphs": { "type": "array" },
+        "philosophyHeadline": { "type": "string", "maxLength": 240 },
+        "philosophyParagraphs": { "type": "array" },
+        "philosophyPrinciples": { "type": "array" },
+        "philosophyNote": { "type": "string", "maxLength": 600 },
+        "vision": { "type": "string", "maxLength": 1000 },
+        "missions": { "type": "array" },
+        "advantagesTitle": { "type": "string", "maxLength": 160 },
+        "advantages": { "type": "array" },
+        "founderLabel": { "type": "string", "maxLength": 80 },
+        "founderTitle": { "type": "string", "maxLength": 160 },
+        "founderName": { "type": "string", "maxLength": 140 },
+        "founderRole": { "type": "string", "maxLength": 140 },
+        "founderProfession": { "type": "string", "maxLength": 180 },
+        "founderPhotoUrl": { "type": "string", "maxLength": 500 },
+        "founderBioParagraphs": { "type": "array" },
+        "founderMessageTitle": { "type": "string", "maxLength": 160 },
+        "founderMessageParagraphs": { "type": "array" },
+        "founderMessageQuote": { "type": "string", "maxLength": 600 },
+        "closingTitle": { "type": "string", "maxLength": 160 },
+        "closingParagraphs": { "type": "array" },
+        "closingHeadline": { "type": "string", "maxLength": 240 },
+        "contactTitle": { "type": "string", "maxLength": 160 },
+        "contactWhatsapp": { "type": "string", "maxLength": 40 },
+        "contactWebsite": { "type": "string", "maxLength": 200 },
+        "institutionalCoverUrl": { "type": "string", "maxLength": 500 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "brandName", "shortName", "tagline", "vision", "missions", "founderName", "updatedAt"]
+    },
+    "LearningTrack": {
+      "title": "LearningTrack",
+      "description": "Kategori bidang pembelajaran AI SAKITA.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 2, "maxLength": 100, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "number": { "type": "string", "minLength": 1, "maxLength": 10 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "fieldTitle": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "description": { "type": "string", "minLength": 5, "maxLength": 800 },
+        "icon": { "type": "string", "maxLength": 40 },
+        "orderNumber": { "type": "number" },
+        "isActive": { "type": "boolean" },
+        "linkedProgramIds": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "number", "name", "fieldTitle", "description", "icon", "orderNumber", "isActive", "createdAt", "updatedAt"]
+    },
+    "AiTool": {
+      "title": "AiTool",
+      "description": "Daftar tools AI dalam ekosistem pembelajaran SAKITA.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 2, "maxLength": 100, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "category": { "type": "string", "enum": ["assistant_productivity", "application_development", "creative_multimedia"] },
+        "description": { "type": "string", "maxLength": 500 },
+        "logoUrl": { "type": "string", "maxLength": 500 },
+        "officialUrl": { "type": "string", "maxLength": 500 },
+        "orderNumber": { "type": "number" },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "category", "description", "logoUrl", "officialUrl", "orderNumber", "isActive", "createdAt", "updatedAt"]
+    },
+    "FreeRegistration": {
+      "title": "FreeRegistration",
+      "description": "Data pendaftaran peserta Free Zoom Class (terpisah dari transaksi berbayar, PII khusus admin).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 12, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "programId": { "type": "string", "minLength": 3, "maxLength": 100, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "programName": { "type": "string", "minLength": 3, "maxLength": 180 },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "whatsapp": { "type": "string", "minLength": 10, "maxLength": 20, "pattern": "^62[0-9]{8,15}$" },
+        "email": { "type": "string", "format": "email", "minLength": 5, "maxLength": 160 },
+        "profession": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "city": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "institution": { "type": "string", "maxLength": 180 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "programId", "programName", "fullName", "whatsapp", "email", "profession", "city", "createdAt"]
     }
   },
   "firestore": {
@@ -571,7 +683,23 @@
     },
     "/demo_apps/{appId}": {
       "schema": { "$ref": "#/entities/DemoApp" },
-      "description": "Katalog Galeri Aplikasi SAKITA (publik untuk aplikasi yang ditampilkan, CRUD penuh hanya untuk admin)."
+      "description": "Katalog Galeri Karya & Aplikasi SAKITA (publik untuk item yang ditampilkan, CRUD penuh hanya untuk admin)."
+    },
+    "/institution_profile/{profileId}": {
+      "schema": { "$ref": "#/entities/InstitutionProfile" },
+      "description": "Profil lembaga permanen SEKOLAH AI KITA (publik get 'default', tulis hanya admin)."
+    },
+    "/learning_tracks/{trackId}": {
+      "schema": { "$ref": "#/entities/LearningTrack" },
+      "description": "Bidang pembelajaran AI SAKITA (publik untuk bidang aktif, CRUD penuh admin)."
+    },
+    "/ai_tools/{toolId}": {
+      "schema": { "$ref": "#/entities/AiTool" },
+      "description": "Ekosistem tools AI SAKITA (publik untuk tools aktif, CRUD penuh admin)."
+    },
+    "/free_registrations/{registrationId}": {
+      "schema": { "$ref": "#/entities/FreeRegistration" },
+      "description": "Pendaftar Free Zoom Class (terisolasi dari kelas berbayar, PII hanya dapat dibaca admin)."
     }
   }
 }

@@ -1,0 +1,452 @@
+import { useEffect, useMemo, useState } from 'react';
+import {
+  ArrowRight,
+  Calendar,
+  Clock,
+  Filter,
+  MapPin,
+  Users,
+} from 'lucide-react';
+import { ResolvedAssetImage } from '../components/ResolvedAssetImage';
+import { SiteFooter } from '../components/layout/SiteFooter';
+import { SiteHeader } from '../components/layout/SiteHeader';
+import {
+  DEFAULT_PROGRAM,
+  DEFAULT_TRAINERS,
+  DEFAULT_WEBSITE_SETTINGS,
+  getProgramFormatLabel,
+  getProgramPackages,
+  getProgramStatusLabel,
+} from '../lib/defaults';
+import { computeRemainingSeats, formatRupiah } from '../lib/format';
+import {
+  DEFAULT_INSTITUTION_PROFILE,
+  DEFAULT_LEARNING_TRACKS,
+  PROGRAM_TYPE_OPTIONS,
+} from '../lib/institutionalDefaults';
+import {
+  formatIndoDateShort,
+  resolveProgramPackagePricings,
+} from '../lib/pricing';
+import {
+  fetchInstitutionProfile,
+  fetchPublicLearningTracks,
+  fetchPublicPrograms,
+  fetchPublicTrainers,
+  fetchWebsiteSettings,
+} from '../lib/sakitaService';
+import { applyPageSeo, SEO_DEFAULTS } from '../lib/seo';
+import { useServerClock } from '../lib/serverClock';
+import type {
+  InstitutionProfile,
+  LearningTrack,
+  Program,
+  TrainerProfile,
+  WebsiteSettings,
+} from '../types';
+
+interface ProgramsCatalogPageProps {
+  navigate: (path: string) => void;
+  initialTrackId?: string;
+}
+
+function getProgramTypeLabel(type?: string): string {
+  const found = PROGRAM_TYPE_OPTIONS.find((opt) => opt.value === type);
+  return found ? found.label : 'Offline Intensive Bootcamp';
+}
+
+export function ProgramsCatalogPage({
+  navigate,
+  initialTrackId = '',
+}: ProgramsCatalogPageProps) {
+  const [settings, setSettings] = useState<WebsiteSettings>(DEFAULT_WEBSITE_SETTINGS);
+  const [profile, setProfile] = useState<InstitutionProfile>(DEFAULT_INSTITUTION_PROFILE);
+  const [programs, setPrograms] = useState<Program[]>([DEFAULT_PROGRAM]);
+  const [tracks, setTracks] = useState<LearningTrack[]>(DEFAULT_LEARNING_TRACKS);
+  const [trainers, setTrainers] = useState<TrainerProfile[]>(DEFAULT_TRAINERS);
+  const [formatFilter, setFormatFilter] = useState<'all' | 'online' | 'offline'>('all');
+  const [selectedTrackId, setSelectedTrackId] = useState<string>(initialTrackId);
+
+  const serverNowMs = useServerClock();
+
+  useEffect(() => {
+    setSelectedTrackId(initialTrackId);
+  }, [initialTrackId]);
+
+  useEffect(() => {
+    let active = true;
+    async function load() {
+      const [webSettings, dbProfile, dbPrograms, dbTracks, dbTrainers] = await Promise.all([
+        fetchWebsiteSettings().catch(() => DEFAULT_WEBSITE_SETTINGS),
+        fetchInstitutionProfile().catch(() => DEFAULT_INSTITUTION_PROFILE),
+        fetchPublicPrograms().catch(() => [DEFAULT_PROGRAM]),
+        fetchPublicLearningTracks().catch(() => DEFAULT_LEARNING_TRACKS),
+        fetchPublicTrainers().catch(() => DEFAULT_TRAINERS),
+      ]);
+      if (!active) return;
+      setSettings(webSettings);
+      setProfile(dbProfile);
+      const paidOnly = dbPrograms
+        .filter((p) => p.status !== 'archived' && !p.isFree && p.programType !== 'free_zoom_class')
+        .sort((a, b) => {
+          if (a.isFeatured !== b.isFeatured) return a.isFeatured ? -1 : 1;
+          if (a.status !== b.status) return a.status === 'open' ? -1 : 1;
+          return a.name.localeCompare(b.name);
+        });
+      setPrograms(paidOnly.length > 0 ? paidOnly : [DEFAULT_PROGRAM]);
+      if (dbTracks.length > 0) setTracks(dbTracks);
+      if (dbTrainers.length > 0) setTrainers(dbTrainers);
+    }
+    void load();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    applyPageSeo({
+      title: SEO_DEFAULTS.programs.title,
+      description: SEO_DEFAULTS.programs.description,
+      path: '/pelatihan',
+      imageUrl: profile.institutionalCoverUrl,
+    });
+  }, [profile.institutionalCoverUrl]);
+
+  const trackById = useMemo(() => new Map(tracks.map((t) => [t.id, t])), [tracks]);
+  const trainerById = useMemo(() => new Map(trainers.map((t) => [t.id, t])), [trainers]);
+
+  const activeTracksForFilter = useMemo(() => {
+    return tracks
+      .filter((t) => t.isActive !== false)
+      .sort((a, b) => (a.orderNumber || 99) - (b.orderNumber || 99));
+  }, [tracks]);
+
+  const filteredPrograms = useMemo(() => {
+    return programs.filter((prog) => {
+      const fmt = prog.format || 'offline';
+      if (formatFilter === 'offline' && fmt !== 'offline') return false;
+      if (formatFilter === 'online' && fmt !== 'online' && fmt !== 'hybrid') return false;
+      if (selectedTrackId) {
+        const track = trackById.get(selectedTrackId);
+        const matchesDirect = prog.learningTrackId === selectedTrackId;
+        const matchesLinked = Boolean(track?.linkedProgramIds?.includes(prog.id));
+        if (!matchesDirect && !matchesLinked) return false;
+      }
+      return true;
+    });
+  }, [programs, formatFilter, selectedTrackId, trackById]);
+
+  const getProgramMentors = (prog: Program): string => {
+    if (prog.mentorIds && prog.mentorIds.length > 0) {
+      const names = prog.mentorIds
+        .map((id) => trainerById.get(id)?.fullName)
+        .filter((n): n is string => Boolean(n));
+      if (names.length > 0) return names.join(' & ');
+    }
+    return trainers.map((t) => t.fullName).slice(0, 2).join(' & ');
+  };
+
+  const getProgramTrackLabel = (prog: Program): string => {
+    if (prog.learningTrackId && trackById.has(prog.learningTrackId)) {
+      return trackById.get(prog.learningTrackId)!.name;
+    }
+    const linked = tracks.find((t) => t.linkedProgramIds?.includes(prog.id));
+    return linked ? linked.name : 'SAKITA AI DEVELOPER';
+  };
+
+  return (
+    <div className="min-h-screen bg-[#080F1D] text-[#F8FAFC]">
+      <SiteHeader
+        navigate={navigate}
+        activeRoute="pelatihan"
+        logoUrl={settings.logoUrl}
+        brandName={settings.brandName || 'SAKITA'}
+      />
+
+      <main>
+        {/* Header */}
+        <section className="border-b border-slate-800/80 bg-[#0B192E] py-14 sm:py-16">
+          <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+            <p className="font-mono text-xs font-semibold uppercase tracking-[0.2em] text-[#D4B77C]">
+              PROGRAM PELATIHAN SAKITA
+            </p>
+            <h1 className="mt-2 max-w-3xl font-display text-3xl font-bold tracking-tight text-[#FFFFFF] sm:text-4xl [text-wrap:balance]">
+              Program &amp; Jadwal Pelatihan AI Profesional.
+            </h1>
+            <p className="mt-3 max-w-2xl text-sm leading-relaxed text-[#CBD5E1] sm:text-base">
+              Pilih kelas dan bootcamp intensif sesuai bidang keahlian yang ingin dikuasai. Setiap
+              program memiliki halaman detail, kurikulum, mentor, kuota, dan jadwal tersendiri.
+            </p>
+
+            {/* Filters */}
+            <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex flex-wrap items-center gap-2">
+                {(
+                  [
+                    ['all', 'Semua Program'],
+                    ['online', 'Online'],
+                    ['offline', 'Offline'],
+                  ] as const
+                ).map(([key, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setFormatFilter(key)}
+                    className={`h-10 rounded-lg border px-4 text-xs font-semibold transition-colors whitespace-nowrap sm:text-sm ${
+                      formatFilter === key
+                        ? 'border-[#D4B77C] bg-[#D4B77C] text-[#0B192E]'
+                        : 'border-slate-700 bg-[#081324] text-[#CBD5E1] hover:border-slate-500 hover:text-white'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex items-center gap-2">
+                <Filter className="h-4 w-4 shrink-0 text-[#D4B77C]" aria-hidden="true" />
+                <label htmlFor="bidang-filter" className="sr-only">
+                  Filter Bidang Pembelajaran
+                </label>
+                <select
+                  id="bidang-filter"
+                  value={selectedTrackId}
+                  onChange={(e) => setSelectedTrackId(e.target.value)}
+                  className="h-10 rounded-lg border border-slate-700 bg-[#081324] px-3 text-xs font-medium text-[#F8FAFC] focus:border-[#D4B77C] focus:outline-none sm:text-sm"
+                >
+                  <option value="">Semua Bidang Pembelajaran</option>
+                  {activeTracksForFilter.map((track) => (
+                    <option key={track.id} value={track.id}>
+                      {track.number}. {track.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Programs Grid */}
+        <section className="py-12 sm:py-16">
+          <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+            {filteredPrograms.length === 0 ? (
+              <div className="rounded-2xl border border-slate-800 bg-[#0B192E] p-10 text-center">
+                <p className="font-display text-lg font-bold text-[#FFFFFF]">
+                  Belum ada program yang sesuai dengan filter yang dipilih.
+                </p>
+                <p className="mt-2 text-sm text-[#94A3B8]">
+                  Coba tampilkan semua program pelatihan atau periksa jadwal Kelas Gratis SAKITA.
+                </p>
+                <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFormatFilter('all');
+                      setSelectedTrackId('');
+                    }}
+                    className="inline-flex h-10 items-center justify-center rounded-lg bg-[#D4B77C] px-4 text-xs font-bold text-[#0B192E] hover:bg-[#E2C994]"
+                  >
+                    Tampilkan Semua Program
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => navigate('/kelas-gratis')}
+                    className="inline-flex h-10 items-center justify-center rounded-lg border border-slate-700 px-4 text-xs font-semibold text-[#CBD5E1] hover:border-[#D4B77C] hover:text-white"
+                  >
+                    Lihat Kelas Gratis
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+                {filteredPrograms.map((prog) => {
+                  const packages = getProgramPackages(prog);
+                  const pricing = resolveProgramPackagePricings(packages, prog, serverNowMs);
+                  const remaining = computeRemainingSeats(
+                    prog.quota,
+                    prog.confirmedCount,
+                    prog.reservedCount,
+                  );
+                  const isClosed = prog.status === 'closed' || prog.status === 'archived';
+                  const isUpcoming = prog.status === 'upcoming';
+                  const slug = encodeURIComponent(prog.slug || prog.id);
+                  const bannerSrc = prog.bannerUrl?.trim() || settings.bannerUrl;
+
+                  return (
+                    <article
+                      key={prog.id}
+                      className="flex flex-col overflow-hidden rounded-2xl border border-slate-800 bg-[#0B192E] transition-colors hover:border-[#D4B77C]/45"
+                    >
+                      <div className="relative aspect-[16/9] w-full overflow-hidden border-b border-slate-800 bg-[#081324]">
+                        {bannerSrc ? (
+                          <ResolvedAssetImage
+                            src={bannerSrc}
+                            alt={prog.name}
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          <div className="flex h-full w-full items-center justify-center p-6 text-center">
+                            <span className="font-display text-lg font-bold text-[#D4B77C]">
+                              {prog.name}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex flex-1 flex-col p-6">
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold">
+                          <span className="font-mono tracking-wider text-[#D4B77C] uppercase">
+                            {getProgramTrackLabel(prog)}
+                          </span>
+                          <span className="text-[#94A3B8]">
+                            {getProgramFormatLabel(prog.format)} · {getProgramStatusLabel(prog.status)}
+                          </span>
+                        </div>
+
+                        <p className="mt-1.5 text-[11px] text-[#94A3B8]">
+                          {getProgramTypeLabel(prog.programType)}
+                        </p>
+
+                        <h2 className="mt-2 font-display text-xl font-bold leading-snug text-[#FFFFFF]">
+                          {prog.name}
+                        </h2>
+
+                        <p className="mt-2 line-clamp-3 text-xs leading-relaxed text-[#CBD5E1] sm:text-sm">
+                          {prog.description}
+                        </p>
+
+                        <dl className="mt-5 space-y-2 border-t border-slate-800/90 pt-4 text-xs">
+                          <div className="flex items-start gap-2.5 text-[#CBD5E1]">
+                            <Calendar className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#D4B77C]" />
+                            <span>{prog.dateLabel}</span>
+                          </div>
+                          <div className="flex items-start gap-2.5 text-[#CBD5E1]">
+                            <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#D4B77C]" />
+                            <span>{prog.durationLabel}</span>
+                          </div>
+                          <div className="flex items-start gap-2.5 text-[#CBD5E1]">
+                            <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#D4B77C]" />
+                            <span>{prog.location}</span>
+                          </div>
+                          <div className="flex items-start gap-2.5 text-[#CBD5E1]">
+                            <Users className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#D4B77C]" />
+                            <span>
+                              Mentor: {getProgramMentors(prog)} · Kuota {prog.quota} peserta
+                              {prog.status === 'open' && remaining > 0
+                                ? ` (sisa ${remaining})`
+                                : ''}
+                            </span>
+                          </div>
+                        </dl>
+
+                        <div className="mt-5 border-t border-slate-800/90 pt-4">
+                          {pricing.hasAnyActivePromo ? (
+                            <div>
+                              <p className="font-mono text-[10px] font-semibold tracking-wider text-[#D4B77C] uppercase">
+                                Early Bird s.d.{' '}
+                                {pricing.promo.config.endDate
+                                  ? formatIndoDateShort(pricing.promo.config.endDate)
+                                  : 'batas promo'}
+                              </p>
+                              <div className="mt-1 flex items-baseline gap-2">
+                                <span className="font-mono text-xl font-bold text-[#FFFFFF] tabular-nums">
+                                  {formatRupiah(pricing.lowestEffectivePrice)}
+                                </span>
+                                <span className="font-mono text-xs text-slate-400 line-through tabular-nums">
+                                  {formatRupiah(pricing.lowestNormalPrice)}
+                                </span>
+                              </div>
+                            </div>
+                          ) : (
+                            <div>
+                              <p className="text-[11px] text-[#94A3B8]">Biaya Pelatihan</p>
+                              <p className="mt-0.5 font-mono text-xl font-bold text-[#FFFFFF] tabular-nums">
+                                {formatRupiah(pricing.lowestEffectivePrice)}
+                              </p>
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="mt-5 grid grid-cols-2 gap-2.5 pt-1">
+                          <button
+                            type="button"
+                            onClick={() => navigate(`/pelatihan/${slug}`)}
+                            className="inline-flex h-10 items-center justify-center rounded-lg border border-slate-700 bg-[#081324] px-3 text-xs font-semibold text-[#F8FAFC] transition-colors hover:border-[#D4B77C] hover:text-[#D4B77C]"
+                          >
+                            Lihat Detail
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isClosed || isUpcoming}
+                            onClick={() => navigate(`/pelatihan/${slug}/daftar`)}
+                            className="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg bg-[#D4B77C] px-3 text-xs font-bold text-[#0B192E] transition-colors hover:bg-[#E2C994] disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            <span>
+                              {isClosed ? 'Ditutup' : isUpcoming ? 'Segera' : 'Daftar'}
+                            </span>
+                            {!isClosed && !isUpcoming && <ArrowRight className="h-3.5 w-3.5" />}
+                          </button>
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Institutional & Free Class Guidance Banner */}
+            <div className="mt-14 grid grid-cols-1 gap-4 rounded-2xl border border-slate-800 bg-[#0B192E] p-6 sm:grid-cols-2 sm:p-8">
+              <div>
+                <p className="font-mono text-xs font-semibold uppercase tracking-[0.16em] text-[#D4B77C]">
+                  Baru Mulai Belajar AI?
+                </p>
+                <h3 className="mt-2 font-display text-lg font-bold text-[#FFFFFF]">
+                  Cek Jadwal Kelas Gratis SAKITA
+                </h3>
+                <p className="mt-2 text-xs leading-relaxed text-[#CBD5E1] sm:text-sm">
+                  Ikuti sesi pengenalan dan berbagi ilmu gratis sebelum melanjutkan ke kelas
+                  intensif atau bootcamp.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => navigate('/kelas-gratis')}
+                  className="mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-[#D4B77C] hover:underline sm:text-sm"
+                >
+                  <span>Buka Halaman Kelas Gratis</span>
+                  <ArrowRight className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="border-t border-slate-800 pt-5 sm:border-t-0 sm:border-l sm:pt-0 sm:pl-8">
+                <p className="font-mono text-xs font-semibold uppercase tracking-[0.16em] text-[#D4B77C]">
+                  Corporate &amp; Institutional Training
+                </p>
+                <h3 className="mt-2 font-display text-lg font-bold text-[#FFFFFF]">
+                  Butuh Pelatihan Khusus untuk Lembaga?
+                </h3>
+                <p className="mt-2 text-xs leading-relaxed text-[#CBD5E1] sm:text-sm">
+                  Kami menyelenggarakan pelatihan AI khusus untuk perusahaan, sekolah, pesantren,
+                  UMKM, maupun instansi pemerintahan.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => navigate('/kontak')}
+                  className="mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-[#D4B77C] hover:underline sm:text-sm"
+                >
+                  <span>Konsultasi Kerja Sama</span>
+                  <ArrowRight className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <SiteFooter
+        navigate={navigate}
+        settings={settings}
+        whatsappNumber={profile.contactWhatsapp || settings.whatsappNumber}
+      />
+    </div>
+  );
+}

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowRight,
+  BookOpen,
   Briefcase,
   Building2,
   Calendar,
@@ -10,6 +11,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Compass,
   Copy,
   ExternalLink,
   FileCheck2,
@@ -19,19 +21,20 @@ import {
   Landmark,
   Layers,
   MapPin,
-  Menu,
   MessageCircle,
   Minus,
   Plus,
   ShieldCheck,
   Sparkles,
   Store,
+  Target,
   UserCheck,
   Users,
   X,
 } from 'lucide-react';
 import { BrandMark } from '../components/BrandMark';
 import { ResolvedAssetImage } from '../components/ResolvedAssetImage';
+import { SiteHeader } from '../components/layout/SiteHeader';
 import { CountdownTimer } from '../components/landing/CountdownTimer';
 import { DemoAppGallerySection } from '../components/landing/DemoAppGallerySection';
 import { LegalModal } from '../components/landing/LegalModal';
@@ -51,12 +54,14 @@ import {
   OFFICIAL_JAMBI_WA_MESSAGE,
 } from '../lib/defaults';
 import { computeRemainingSeats, formatRupiah, toWhatsappLink } from '../lib/format';
+import { DEFAULT_INSTITUTION_PROFILE } from '../lib/institutionalDefaults';
 import {
   trackMetaContact,
   trackMetaViewContent,
   trackMetaViewDemoApp,
 } from '../lib/metaPixel';
 import {
+  fetchInstitutionProfile,
   fetchPublicDemoApps,
   fetchPublicPrograms,
   fetchPublicTrainers,
@@ -68,9 +73,11 @@ import {
   getTimezoneShortLabel,
   resolveProgramPackagePricings,
 } from '../lib/pricing';
+import { applyPageSeo, SEO_DEFAULTS } from '../lib/seo';
 import { useServerClock } from '../lib/serverClock';
 import type {
   DemoAppItem,
+  InstitutionProfile,
   Program,
   TrainerProfile,
   TrainingPackageCode,
@@ -178,10 +185,7 @@ const V4_PRODUCT_TYPES = [
   'Dashboard Monitoring',
 ];
 
-const DEFAULT_SEO_TITLE =
-  'SEKOLAH AI KITA | Pelatihan Membuat Aplikasi dan Website dengan AI Tanpa Coding';
-const DEFAULT_SEO_DESC =
-  'Belajar membuat aplikasi, website dan landing page menggunakan AI bersama SEKOLAH AI KITA. Terbuka untuk pengusaha, guru, sekolah, pesantren, pegawai, mahasiswa dan masyarakat umum.';
+const HOME_PRINCIPLE_ICONS = [BookOpen, Target, Compass] as const;
 
 interface DayScheduleView {
   dayLabel: string;
@@ -199,6 +203,9 @@ export function LandingPage({
 }: LandingPageProps) {
   const { toast } = useToast();
   const [settings, setSettings] = useState<WebsiteSettings>(DEFAULT_WEBSITE_SETTINGS);
+  const [institutionProfile, setInstitutionProfile] = useState<InstitutionProfile>(
+    DEFAULT_INSTITUTION_PROFILE,
+  );
   const [programs, setPrograms] = useState<Program[]>([DEFAULT_PROGRAM]);
   const [trainers, setTrainers] = useState<TrainerProfile[]>(DEFAULT_TRAINERS);
   const [demoApps, setDemoApps] = useState<DemoAppItem[]>(DEFAULT_DEMO_APPS);
@@ -206,7 +213,6 @@ export function LandingPage({
   const [eventFilter, setEventFilter] = useState<'all' | 'open' | 'upcoming' | 'offline' | 'online'>('all');
 
   // Interactive UI States
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [activeDayTab, setActiveDayTab] = useState(0);
   const [activeHotelIdx, setActiveHotelIdx] = useState(0);
   const [facilitiesModalOpen, setFacilitiesModalOpen] = useState(false);
@@ -222,14 +228,16 @@ export function LandingPage({
     let active = true;
     async function loadData() {
       try {
-        const [webSettings, dbPrograms, dbTrainers, dbDemoApps] = await Promise.all([
+        const [webSettings, dbProfile, dbPrograms, dbTrainers, dbDemoApps] = await Promise.all([
           fetchWebsiteSettings(),
+          fetchInstitutionProfile().catch(() => DEFAULT_INSTITUTION_PROFILE),
           fetchPublicPrograms(),
           fetchPublicTrainers().catch(() => [] as TrainerProfile[]),
           fetchPublicDemoApps().catch(() => [] as DemoAppItem[]),
         ]);
         if (!active) return;
         setSettings(webSettings);
+        setInstitutionProfile(dbProfile);
         if (dbTrainers.length > 0) {
           setTrainers(dbTrainers);
         }
@@ -237,7 +245,13 @@ export function LandingPage({
           setDemoApps(dbDemoApps);
         }
         const visiblePrograms = dbPrograms
-          .filter((p) => p.status !== 'archived')
+          .filter(
+            (p) =>
+              p.status !== 'archived' &&
+              (!p.isFree && p.programType !== 'free_zoom_class' ||
+                (Boolean(initialProgramSlug) &&
+                  (p.slug === initialProgramSlug || p.id === initialProgramSlug))),
+          )
           .sort((a, b) => {
             if (a.isFeatured !== b.isFeatured) return a.isFeatured ? -1 : 1;
             if (a.status !== b.status) return a.status === 'open' ? -1 : 1;
@@ -325,28 +339,25 @@ export function LandingPage({
 
   // Sync dynamic page title & meta tags for homepage vs dedicated event pages
   useEffect(() => {
-    const nextTitle = isDedicatedEventRoute
-      ? activeProgram.seoTitle?.trim() || `${activeProgram.name} — SEKOLAH AI KITA (SAKITA)`
-      : DEFAULT_SEO_TITLE;
-    const nextDesc = isDedicatedEventRoute
-      ? activeProgram.seoDescription?.trim() || activeProgram.description?.trim() || DEFAULT_SEO_DESC
-      : DEFAULT_SEO_DESC;
-
-    document.title = nextTitle;
-    const setMeta = (selector: string, val: string) => {
-      const el = document.querySelector(selector);
-      if (el) el.setAttribute('content', val.slice(0, 300));
-    };
-    setMeta('meta[name="description"]', nextDesc);
-    setMeta('meta[property="og:title"]', nextTitle);
-    setMeta('meta[property="og:description"]', nextDesc);
-    return () => {
-      document.title = DEFAULT_SEO_TITLE;
-      setMeta('meta[name="description"]', DEFAULT_SEO_DESC);
-      setMeta('meta[property="og:title"]', DEFAULT_SEO_TITLE);
-      setMeta('meta[property="og:description"]', DEFAULT_SEO_DESC);
-    };
-  }, [isDedicatedEventRoute, activeProgram]);
+    if (isDedicatedEventRoute) {
+      applyPageSeo({
+        title: activeProgram.seoTitle?.trim() || `${activeProgram.name} — SEKOLAH AI KITA (SAKITA)`,
+        description:
+          activeProgram.seoDescription?.trim() ||
+          activeProgram.description?.trim() ||
+          SEO_DEFAULTS.programs.description,
+        path: `/pelatihan/${encodeURIComponent(activeProgram.slug || activeProgram.id)}`,
+        imageUrl: activeProgram.bannerUrl?.trim() || institutionProfile.institutionalCoverUrl,
+      });
+    } else {
+      applyPageSeo({
+        title: SEO_DEFAULTS.home.title,
+        description: SEO_DEFAULTS.home.description,
+        path: '/',
+        imageUrl: institutionProfile.institutionalCoverUrl,
+      });
+    }
+  }, [isDedicatedEventRoute, activeProgram, institutionProfile.institutionalCoverUrl]);
 
   // Filter mentors assigned to the active event
   const activeEventTrainers = useMemo(() => {
@@ -504,22 +515,11 @@ export function LandingPage({
   };
 
   const isAnyModalOpen =
-    mobileMenuOpen ||
     Boolean(legalDialog) ||
     Boolean(previewPhoto) ||
     facilitiesModalOpen ||
     trainerModalOpen ||
     galleryModalOpen;
-
-  const navLinks = [
-    { href: '#tentang', label: 'Tentang' },
-    { href: '#materi', label: 'Kurikulum' },
-    { href: '#demo-aplikasi', label: 'Demo Aplikasi', highlight: true },
-    { href: '#pemateri', label: 'Mentor' },
-    { href: '#jadwal', label: 'Jadwal' },
-    { href: '#fasilitas', label: 'Biaya' },
-    { href: '#faq', label: 'FAQ' },
-  ];
 
   const activeDay = dayTabs[activeDayTab] || dayTabs[0];
   const heroPrimaryCtaLabel = isProgramUpcoming
@@ -543,85 +543,14 @@ export function LandingPage({
   return (
     <div id="beranda" className="min-h-screen overflow-x-hidden bg-[#080F1D] text-[#F8FAFC]">
       {/* =====================================================================
-          TOP NAVIGATION (Single Row, Clean, Midnight Navy & Champagne Gold)
+          TOP NAVIGATION (V5.0 Institutional Multi-Page Navigation)
          ===================================================================== */}
-      <header className="sticky top-0 z-40 border-b border-slate-800/80 bg-[#080F1D]/92 backdrop-blur-md">
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
-          <a
-            href="#beranda"
-            onClick={(e) => {
-              if (isDedicatedEventRoute || initialSection) {
-                e.preventDefault();
-                navigate('/');
-              }
-            }}
-            className="rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22D3EE]"
-          >
-            <BrandMark
-              logoUrl={settings.logoUrl}
-              brandName={settings.brandName || 'SAKITA'}
-              variant="dark"
-            />
-          </a>
-
-          <nav
-            aria-label="Navigasi Utama"
-            className="hidden items-center gap-5 text-sm font-medium text-[#94A3B8] lg:flex"
-          >
-            {navLinks.map((link) => (
-              <a
-                key={link.href}
-                href={link.href}
-                className={`whitespace-nowrap shrink-0 transition-colors ${
-                  link.highlight
-                    ? 'text-[#22D3EE] hover:text-[#67E8F9]'
-                    : 'hover:text-[#F8FAFC]'
-                }`}
-              >
-                {link.label}
-              </a>
-            ))}
-          </nav>
-
-          <div className="flex shrink-0 items-center gap-2.5">
-            <button
-              type="button"
-              onClick={() => goToRegister()}
-              className="inline-flex h-10 shrink-0 items-center justify-center rounded-lg bg-gradient-to-r from-[#D4AF37] to-[#E5C55C] px-4 text-xs font-bold text-[#080F1D] transition-all hover:brightness-105 whitespace-nowrap sm:text-sm"
-            >
-              Daftar Pelatihan
-            </button>
-            <button
-              type="button"
-              onClick={() => setMobileMenuOpen((v) => !v)}
-              aria-label="Buka menu navigasi"
-              className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-slate-800 text-[#F8FAFC] lg:hidden"
-            >
-              {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
-            </button>
-          </div>
-        </div>
-
-        {/* Mobile Drawer */}
-        {mobileMenuOpen && (
-          <div className="border-t border-slate-800 bg-[#0F172A] px-4 py-3 lg:hidden">
-            <nav className="flex flex-col gap-1 text-sm font-medium">
-              {navLinks.map((link) => (
-                <a
-                  key={link.href}
-                  href={link.href}
-                  onClick={() => setMobileMenuOpen(false)}
-                  className={`rounded-lg px-3 py-2.5 transition-colors hover:bg-white/5 ${
-                    link.highlight ? 'text-[#22D3EE]' : 'text-[#CBD5E1] hover:text-[#F8FAFC]'
-                  }`}
-                >
-                  {link.label}
-                </a>
-              ))}
-            </nav>
-          </div>
-        )}
-      </header>
+      <SiteHeader
+        navigate={navigate}
+        activeRoute={isDedicatedEventRoute ? 'pelatihan' : 'beranda'}
+        logoUrl={settings.logoUrl}
+        brandName={settings.brandName || 'SAKITA'}
+      />
 
       <main>
         {/* Dedicated Event Context Bar */}
@@ -964,6 +893,83 @@ export function LandingPage({
             </div>
           </div>
         </section>
+
+        {/* ===================================================================
+            01B. MENGENAL SAKITA — COMPACT INSTITUTIONAL INTRO (V5.0)
+           =================================================================== */}
+        {!isDedicatedEventRoute && (
+          <section
+            aria-label="Mengenal SAKITA"
+            className="border-b border-slate-800/80 bg-[#0B192E] py-10 sm:py-12"
+          >
+            <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+              <div className="grid grid-cols-1 items-center gap-8 lg:grid-cols-12">
+                <div className="lg:col-span-5">
+                  <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.2em] text-[#D4B77C]">
+                    {institutionProfile.homeLabel || 'MENGENAL SAKITA'}
+                  </p>
+                  <h2 className="mt-2 font-display text-2xl font-bold tracking-tight text-[#FFFFFF] sm:text-[28px] sm:leading-[1.22] [text-wrap:balance]">
+                    {institutionProfile.homeHeadline}
+                  </h2>
+                  <p className="mt-3 text-sm leading-relaxed text-[#CBD5E1]">
+                    {institutionProfile.homeDescription}
+                  </p>
+                  <div className="mt-5 flex flex-wrap items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => navigate('/tentang')}
+                      className="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-[#D4B77C]/60 bg-[#D4B77C]/10 px-4 text-xs font-semibold text-[#D4B77C] transition-colors hover:bg-[#D4B77C] hover:text-[#0B192E] sm:text-sm whitespace-nowrap"
+                    >
+                      <span>Mengenal SAKITA Lebih Dekat</span>
+                      <ArrowRight className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => navigate('/kelas-gratis')}
+                      className="inline-flex h-10 items-center justify-center rounded-lg px-3 text-xs font-medium text-[#CBD5E1] underline-offset-4 transition-colors hover:text-[#FFFFFF] hover:underline sm:text-sm whitespace-nowrap"
+                    >
+                      Lihat Kelas Gratis
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 lg:col-span-7">
+                  {(institutionProfile.homePrinciples?.length
+                    ? institutionProfile.homePrinciples
+                    : DEFAULT_INSTITUTION_PROFILE.homePrinciples
+                  )
+                    .slice(0, 3)
+                    .map((principleLabel, idx) => {
+                      const Icon = HOME_PRINCIPLE_ICONS[idx % HOME_PRINCIPLE_ICONS.length];
+                      const principleNotes = [
+                        'Konsep, logika, dan alur kerja AI dijelaskan secara runtut agar benar-benar dimengerti.',
+                        'Praktik langsung menyelesaikan proyek nyata hingga terbiasa mengatasi kendala sendiri.',
+                        'Mampu menciptakan karya digital dan melanjutkan ke bidang AI baru secara mandiri.',
+                      ];
+                      return (
+                        <div
+                          key={`${principleLabel}-${idx}`}
+                          className="flex flex-col justify-between rounded-xl border border-[#D4B77C]/20 bg-[#081324] p-4 transition-colors hover:border-[#D4B77C]/45"
+                        >
+                          <div>
+                            <div className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[#D4B77C]/30 bg-[#D4B77C]/10 text-[#D4B77C]">
+                              <Icon className="h-4 w-4" />
+                            </div>
+                            <h3 className="mt-3.5 text-xs font-bold tracking-[0.08em] text-[#FFFFFF] uppercase">
+                              {principleLabel}
+                            </h3>
+                            <p className="mt-1.5 text-xs leading-relaxed text-[#94A3B8]">
+                              {principleNotes[idx] || ''}
+                            </p>
+                          </div>
+                        </div>
+                      );
+                    })}
+                </div>
+              </div>
+            </div>
+          </section>
+        )}
 
         {/* ===================================================================
             02. BRAND POSITIONING STRIP + MULTI-EVENT CATALOG
@@ -2270,16 +2276,42 @@ export function LandingPage({
               </p>
             </div>
 
-            <div className="flex flex-wrap gap-x-6 gap-y-2 text-xs text-[#94A3B8] sm:text-sm">
-              <a href="#materi" className="transition-colors hover:text-[#F8FAFC]">
-                Kurikulum
-              </a>
-              <a href="#demo-aplikasi" className="transition-colors hover:text-[#F8FAFC]">
-                Demo Aplikasi
-              </a>
-              <a href="#fasilitas" className="transition-colors hover:text-[#F8FAFC]">
-                Biaya Pelatihan
-              </a>
+            <div className="flex flex-wrap gap-x-5 gap-y-2 text-xs text-[#94A3B8] sm:text-sm">
+              <button
+                type="button"
+                onClick={() => navigate('/tentang')}
+                className="transition-colors hover:text-[#F8FAFC]"
+              >
+                Mengenal SAKITA
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate('/pelatihan')}
+                className="transition-colors hover:text-[#F8FAFC]"
+              >
+                Program Pelatihan
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate('/kelas-gratis')}
+                className="transition-colors hover:text-[#F8FAFC]"
+              >
+                Kelas Gratis
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate('/galeri')}
+                className="transition-colors hover:text-[#F8FAFC]"
+              >
+                Galeri Karya
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate('/kontak')}
+                className="transition-colors hover:text-[#F8FAFC]"
+              >
+                Kontak
+              </button>
               <button
                 type="button"
                 onClick={() => setLegalDialog('privacy')}

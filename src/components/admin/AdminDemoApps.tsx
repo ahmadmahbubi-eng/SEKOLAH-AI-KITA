@@ -25,6 +25,7 @@ import {
 } from '../landing/DemoAppGallerySection';
 import { useToast } from '../../context/ToastContext';
 import { DEFAULT_DEMO_APPS } from '../../lib/defaults';
+import { PORTFOLIO_GALLERY_CATEGORIES } from '../../lib/institutionalDefaults';
 import {
   deleteDemoApp,
   isSafeHttpUrl,
@@ -70,6 +71,7 @@ interface SmartModalDraft {
   ogDescription: string;
   ogImageUrl: string;
   faviconUrl: string;
+  videoPreviewUrl: string;
   screenshotSource?: DemoScreenshotSource;
   previewUpdatedAt: string;
   isVisible: boolean;
@@ -170,6 +172,7 @@ export function AdminDemoApps({ demoApps }: AdminDemoAppsProps) {
       ogDescription: '',
       ogImageUrl: '',
       faviconUrl: '',
+      videoPreviewUrl: '',
       screenshotSource: undefined,
       previewUpdatedAt: '',
       isVisible: true,
@@ -188,7 +191,7 @@ export function AdminDemoApps({ demoApps }: AdminDemoAppsProps) {
       demoUrl: app.demoUrl || '',
       name: app.name,
       subtitle: app.subtitle || '',
-      category: app.category || 'Aplikasi Digital',
+      category: app.category || 'Aplikasi',
       description: app.description || '',
       features: app.features || [],
       icon: app.icon || 'LayoutDashboard',
@@ -201,6 +204,7 @@ export function AdminDemoApps({ demoApps }: AdminDemoAppsProps) {
       ogDescription: app.ogDescription || '',
       ogImageUrl: app.ogImageUrl || '',
       faviconUrl: app.faviconUrl || '',
+      videoPreviewUrl: app.videoPreviewUrl || '',
       screenshotSource: app.screenshotSource,
       previewUpdatedAt: app.previewUpdatedAt || '',
       isVisible: app.isVisible,
@@ -406,6 +410,7 @@ export function AdminDemoApps({ demoApps }: AdminDemoAppsProps) {
           ogDescription: workingDraft.ogDescription,
           ogImageUrl: workingDraft.ogImageUrl,
           faviconUrl: workingDraft.faviconUrl,
+          videoPreviewUrl: workingDraft.videoPreviewUrl.trim(),
           screenshotSource: workingDraft.screenshotSource,
           previewUpdatedAt: workingDraft.previewUpdatedAt || new Date().toISOString(),
         },
@@ -1043,13 +1048,15 @@ export function AdminDemoApps({ demoApps }: AdminDemoAppsProps) {
                           className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
                         />
                         <datalist id="sakita-demo-categories">
+                          {PORTFOLIO_GALLERY_CATEGORIES.map((cat) => (
+                            <option key={cat} value={cat} />
+                          ))}
                           <option value="Penerimaan Peserta Didik Baru" />
                           <option value="Keuangan & SPP Otomatis" />
                           <option value="Manajemen Akademik" />
                           <option value="Ujian & Evaluasi Digital" />
                           <option value="Bisnis & UMKM" />
                           <option value="Pemerintahan & Pelayanan Publik" />
-                          <option value="Aplikasi Digital" />
                         </datalist>
                       </div>
                       <div className="sm:col-span-2">
@@ -1075,8 +1082,21 @@ export function AdminDemoApps({ demoApps }: AdminDemoAppsProps) {
                         rows={3}
                         value={draft.description}
                         onChange={(e) => setDraft({ ...draft, description: e.target.value })}
-                        placeholder="Ringkasan singkat mengenai fungsi aplikasi..."
+                        placeholder="Ringkasan singkat mengenai fungsi karya atau aplikasi..."
                         className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700">
+                        Link Video Preview (Opsional — untuk karya Video, Animasi, atau Demo)
+                      </label>
+                      <input
+                        type="url"
+                        value={draft.videoPreviewUrl}
+                        onChange={(e) => setDraft({ ...draft, videoPreviewUrl: e.target.value })}
+                        placeholder="https://youtube.com/... atau https://youtu.be/..."
+                        className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-slate-900 focus:outline-none"
                       />
                     </div>
 

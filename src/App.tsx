@@ -5,6 +5,21 @@ import { ToastProvider } from './context/ToastContext';
 import { trackMetaPageView } from './lib/metaPixel';
 import { LandingPage } from './pages/LandingPage';
 
+const AboutSakitaPage = lazy(() =>
+  import('./pages/AboutSakitaPage').then((m) => ({ default: m.AboutSakitaPage })),
+);
+const ProgramsCatalogPage = lazy(() =>
+  import('./pages/ProgramsCatalogPage').then((m) => ({ default: m.ProgramsCatalogPage })),
+);
+const FreeClassPage = lazy(() =>
+  import('./pages/FreeClassPage').then((m) => ({ default: m.FreeClassPage })),
+);
+const GalleryPage = lazy(() =>
+  import('./pages/GalleryPage').then((m) => ({ default: m.GalleryPage })),
+);
+const ContactPage = lazy(() =>
+  import('./pages/ContactPage').then((m) => ({ default: m.ContactPage })),
+);
 const RegisterPage = lazy(() =>
   import('./pages/RegisterPage').then((m) => ({ default: m.RegisterPage })),
 );
@@ -24,7 +39,7 @@ const AuthProviderLazy = lazy(() =>
 function PageLoader() {
   return (
     <div className="flex min-h-screen flex-col items-center justify-center bg-[#080F1D] text-[#F8FAFC]">
-      <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#22D3EE]/25 border-t-[#22D3EE]" />
+      <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#D4B77C]/25 border-t-[#D4B77C]" />
       <p className="mt-3 text-xs text-[#94A3B8]">Memuat halaman SAKITA...</p>
     </div>
   );
@@ -77,6 +92,47 @@ function AppRouter() {
     );
   }
 
+  if (pathname === '/tentang') {
+    return (
+      <Suspense fallback={<PageLoader />}>
+        <AboutSakitaPage navigate={navigate} />
+      </Suspense>
+    );
+  }
+
+  if (pathname === '/pelatihan') {
+    const bidangParam = url.searchParams.get('bidang') || '';
+    return (
+      <Suspense fallback={<PageLoader />}>
+        <ProgramsCatalogPage navigate={navigate} initialTrackId={bidangParam} />
+      </Suspense>
+    );
+  }
+
+  if (pathname === '/kelas-gratis') {
+    return (
+      <Suspense fallback={<PageLoader />}>
+        <FreeClassPage navigate={navigate} />
+      </Suspense>
+    );
+  }
+
+  if (pathname === '/galeri') {
+    return (
+      <Suspense fallback={<PageLoader />}>
+        <GalleryPage navigate={navigate} />
+      </Suspense>
+    );
+  }
+
+  if (pathname === '/kontak') {
+    return (
+      <Suspense fallback={<PageLoader />}>
+        <ContactPage navigate={navigate} />
+      </Suspense>
+    );
+  }
+
   if (pathname === '/daftar') {
     const programParam = url.searchParams.get('program') || undefined;
     const tokenParam = url.searchParams.get('token') || undefined;
@@ -108,15 +164,6 @@ function AppRouter() {
       <Suspense fallback={<PageLoader />}>
         <SuccessStatusPage token={token} mode="status" navigate={navigate} />
       </Suspense>
-    );
-  }
-
-  if (pathname === '/pelatihan') {
-    return (
-      <LandingPage
-        navigate={navigate}
-        initialSection="pelatihan"
-      />
     );
   }
 

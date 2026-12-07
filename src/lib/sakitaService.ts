@@ -34,18 +34,30 @@ import {
   OFFICIAL_HOTEL_GALLERY,
   OFFICIAL_PRIMARY_TRAINER_PHOTO,
 } from './defaults';
+import {
+  DEFAULT_AI_TOOLS,
+  DEFAULT_INSTITUTION_PROFILE,
+  DEFAULT_LEARNING_TRACKS,
+} from './institutionalDefaults';
 import type {
   AdminUserRecord,
+  AiToolCategory,
+  AiToolItem,
   BankSettings,
   CommunitySettings,
   DemoAppItem,
   DemoAppStatus,
   DemoScreenshotSource,
   FaqItem,
+  FreeClassRegistration,
+  FreeRedirectMode,
+  InstitutionProfile,
+  LearningTrack,
   NotificationLog,
   NotificationSettings,
   Payment,
   Program,
+  ProgramType,
   Registration,
   RegistrationTicket,
   SmartPreviewResult,
@@ -2278,8 +2290,41 @@ export async function saveProgram(
     throw new Error('Link grup WhatsApp program harus diawali dengan https:// atau http://.');
   }
 
-  const lowestPackagePrice =
-    cleanPackages.length > 0
+  const isFreeProgram =
+    Boolean(program.isFree) || program.programType === 'free_zoom_class';
+  const validProgramTypes: ProgramType[] = [
+    'free_zoom_class',
+    'online_intensive_class',
+    'offline_intensive_bootcamp',
+    'specialized_ai_class',
+    'corporate_institutional_training',
+  ];
+  const resolvedProgramType: ProgramType | undefined =
+    program.programType && validProgramTypes.includes(program.programType)
+      ? program.programType
+      : isFreeProgram
+        ? 'free_zoom_class'
+        : undefined;
+  const validFreeRedirectModes: FreeRedirectMode[] = [
+    'form',
+    'whatsapp',
+    'confirmation',
+    'external',
+  ];
+  const resolvedFreeRedirectMode: FreeRedirectMode | undefined =
+    program.freeRedirectMode && validFreeRedirectModes.includes(program.freeRedirectMode)
+      ? program.freeRedirectMode
+      : isFreeProgram
+        ? 'form'
+        : undefined;
+  const rawFreeRedirectUrl = (program.freeRedirectUrl || '').trim().slice(0, 500);
+  if (rawFreeRedirectUrl && !isSafeHttpUrl(rawFreeRedirectUrl)) {
+    throw new Error('Link tujuan pendaftaran kelas gratis harus diawali https:// atau http://.');
+  }
+
+  const lowestPackagePrice = isFreeProgram
+    ? 0
+    : cleanPackages.length > 0
       ? Math.min(...cleanPackages.map((p) => p.price))
       : Math.max(0, Math.min(500000000, Number(program.price) || 0));
 
@@ -2300,16 +2345,17 @@ export async function saveProgram(
     price: lowestPackagePrice,
     quota: Math.max(1, Math.min(5000, Number(program.quota) || 1)),
     reservationHours: Math.max(1, Math.min(720, Number(program.reservationHours) || 48)),
-    projectCount: Math.max(
-      1,
-      Math.min(100, Number(program.projectCount) || cleanCurriculum.length || 1),
-    ),
-    targetRevenue: Math.max(0, Number(program.targetRevenue) || 0),
+    projectCount: isFreeProgram
+      ? Math.max(0, Math.min(100, Number(program.projectCount) || 0))
+      : Math.max(1, Math.min(100, Number(program.projectCount) || cleanCurriculum.length || 1)),
+    targetRevenue: isFreeProgram ? 0 : Math.max(0, Number(program.targetRevenue) || 0),
     status: program.status,
-    isFeatured: Boolean(program.isFeatured),
+    isFeatured: isFreeProgram ? false : Boolean(program.isFeatured),
     mentorIds: cleanMentorIds,
-    packages: cleanPackages,
-    promoConfig: cleanPromoConfig,
+    packages: isFreeProgram ? [] : cleanPackages,
+    promoConfig: isFreeProgram
+      ? { ...DEFAULT_INACTIVE_PROMO_CONFIG, enabled: false }
+      : cleanPromoConfig,
     daySchedules: cleanDaySchedules,
     facilities: cleanFacilities,
     curriculum: cleanCurriculum,
@@ -2320,6 +2366,14 @@ export async function saveProgram(
     whatsappGroupUrl: rawWaGroup,
     seoTitle: (program.seoTitle || '').trim().slice(0, 160),
     seoDescription: (program.seoDescription || '').trim().slice(0, 320),
+    ...(resolvedProgramType ? { programType: resolvedProgramType } : {}),
+    isFree: isFreeProgram,
+    learningTrackId: (program.learningTrackId || '').trim().slice(0, 100),
+    ...(resolvedFreeRedirectMode ? { freeRedirectMode: resolvedFreeRedirectMode } : {}),
+    freeRedirectUrl: rawFreeRedirectUrl,
+    freeTimeLabel: (program.freeTimeLabel || '').trim().slice(0, 120),
+    freeTargetAudience: (program.freeTargetAudience || '').trim().slice(0, 300),
+    freeAccessNote: (program.freeAccessNote || '').trim().slice(0, 500),
   };
 
   try {
@@ -2769,6 +2823,8 @@ function buildDemoAppFirestorePayload(app: DemoAppItem) {
   const faviconUrl = rawFavicon && /^https:\/\/.+/.test(rawFavicon) ? rawFavicon : '';
   const screenshotSource = (app.screenshotSource || '').trim().slice(0, 40);
   const previewUpdatedAt = (app.previewUpdatedAt || '').trim().slice(0, 60);
+  const rawVideoUrl = (app.videoPreviewUrl || '').trim().slice(0, 500);
+  const videoPreviewUrl = rawVideoUrl && isSafeHttpUrl(rawVideoUrl) ? rawVideoUrl : '';
 
   return {
     id: cleanId,
@@ -2792,6 +2848,7 @@ function buildDemoAppFirestorePayload(app: DemoAppItem) {
     ...(faviconUrl ? { faviconUrl } : {}),
     ...(screenshotSource ? { screenshotSource } : {}),
     ...(previewUpdatedAt ? { previewUpdatedAt } : {}),
+    ...(videoPreviewUrl ? { videoPreviewUrl } : {}),
   };
 }
 
@@ -3149,3 +3206,427 @@ export async function fetchAuditLogs(): Promise<import('../types').AuditLog[]> {
     handleFirestoreError(error, OperationType.LIST, path);
   }
 }
+
+// =========================================================================
+// V5.0 INSTITUTIONAL ECOSYSTEM (Profile, Learning Tracks, AI Tools, Free Class)
+// =========================================================================
+
+export function normalizeInstitutionProfile(
+  raw?: Partial<InstitutionProfile> | null,
+): InstitutionProfile {
+  if (!raw) return { ...DEFAULT_INSTITUTION_PROFILE };
+  return {
+    ...DEFAULT_INSTITUTION_PROFILE,
+    ...raw,
+    id: 'default',
+    homePrinciples:
+      Array.isArray(raw.homePrinciples) && raw.homePrinciples.length > 0
+        ? raw.homePrinciples
+        : DEFAULT_INSTITUTION_PROFILE.homePrinciples,
+    whatIsSakitaParagraphs:
+      Array.isArray(raw.whatIsSakitaParagraphs) && raw.whatIsSakitaParagraphs.length > 0
+        ? raw.whatIsSakitaParagraphs
+        : DEFAULT_INSTITUTION_PROFILE.whatIsSakitaParagraphs,
+    whyFoundedParagraphs:
+      Array.isArray(raw.whyFoundedParagraphs) && raw.whyFoundedParagraphs.length > 0
+        ? raw.whyFoundedParagraphs
+        : DEFAULT_INSTITUTION_PROFILE.whyFoundedParagraphs,
+    philosophyParagraphs:
+      Array.isArray(raw.philosophyParagraphs) && raw.philosophyParagraphs.length > 0
+        ? raw.philosophyParagraphs
+        : DEFAULT_INSTITUTION_PROFILE.philosophyParagraphs,
+    philosophyPrinciples:
+      Array.isArray(raw.philosophyPrinciples) && raw.philosophyPrinciples.length > 0
+        ? raw.philosophyPrinciples
+        : DEFAULT_INSTITUTION_PROFILE.philosophyPrinciples,
+    missions:
+      Array.isArray(raw.missions) && raw.missions.length > 0
+        ? raw.missions
+        : DEFAULT_INSTITUTION_PROFILE.missions,
+    advantages:
+      Array.isArray(raw.advantages) && raw.advantages.length > 0
+        ? raw.advantages
+        : DEFAULT_INSTITUTION_PROFILE.advantages,
+    founderPhotoUrl:
+      (raw.founderPhotoUrl || '').trim() || DEFAULT_INSTITUTION_PROFILE.founderPhotoUrl,
+    founderBioParagraphs:
+      Array.isArray(raw.founderBioParagraphs) && raw.founderBioParagraphs.length > 0
+        ? raw.founderBioParagraphs
+        : DEFAULT_INSTITUTION_PROFILE.founderBioParagraphs,
+    founderMessageParagraphs:
+      Array.isArray(raw.founderMessageParagraphs) && raw.founderMessageParagraphs.length > 0
+        ? raw.founderMessageParagraphs
+        : DEFAULT_INSTITUTION_PROFILE.founderMessageParagraphs,
+    closingParagraphs:
+      Array.isArray(raw.closingParagraphs) && raw.closingParagraphs.length > 0
+        ? raw.closingParagraphs
+        : DEFAULT_INSTITUTION_PROFILE.closingParagraphs,
+  };
+}
+
+export async function fetchInstitutionProfile(): Promise<InstitutionProfile> {
+  try {
+    const snap = await getDoc(doc(db, 'institution_profile', 'default'));
+    if (!snap.exists()) return { ...DEFAULT_INSTITUTION_PROFILE };
+    return normalizeInstitutionProfile(snap.data() as Partial<InstitutionProfile>);
+  } catch {
+    return { ...DEFAULT_INSTITUTION_PROFILE };
+  }
+}
+
+export async function saveInstitutionProfile(profile: InstitutionProfile): Promise<void> {
+  const cleanList = (arr: string[] | undefined, maxItems: number, maxLen: number) =>
+    (arr || [])
+      .map((item) => item.trim().slice(0, maxLen))
+      .filter(Boolean)
+      .slice(0, maxItems);
+
+  const payload = {
+    id: 'default',
+    brandName: (profile.brandName || DEFAULT_INSTITUTION_PROFILE.brandName).trim().slice(0, 120),
+    shortName: (profile.shortName || DEFAULT_INSTITUTION_PROFILE.shortName).trim().slice(0, 40),
+    tagline: (profile.tagline || DEFAULT_INSTITUTION_PROFILE.tagline).trim().slice(0, 180),
+    homeLabel: (profile.homeLabel || '').trim().slice(0, 80),
+    homeHeadline: (profile.homeHeadline || '').trim().slice(0, 240),
+    homeDescription: (profile.homeDescription || '').trim().slice(0, 1000),
+    homePrinciples: cleanList(profile.homePrinciples, 6, 80),
+    aboutTitle: (profile.aboutTitle || '').trim().slice(0, 140),
+    aboutHeadline: (profile.aboutHeadline || '').trim().slice(0, 240),
+    whatIsSakitaTitle: (profile.whatIsSakitaTitle || '').trim().slice(0, 160),
+    whatIsSakitaParagraphs: cleanList(profile.whatIsSakitaParagraphs, 15, 900),
+    whyFoundedTitle: (profile.whyFoundedTitle || '').trim().slice(0, 160),
+    whyFoundedParagraphs: cleanList(profile.whyFoundedParagraphs, 20, 900),
+    philosophyHeadline: (profile.philosophyHeadline || '').trim().slice(0, 240),
+    philosophyParagraphs: cleanList(profile.philosophyParagraphs, 15, 900),
+    philosophyPrinciples: cleanList(profile.philosophyPrinciples, 12, 200),
+    philosophyNote: (profile.philosophyNote || '').trim().slice(0, 600),
+    vision: (profile.vision || DEFAULT_INSTITUTION_PROFILE.vision).trim().slice(0, 1000),
+    missions: cleanList(profile.missions, 15, 400),
+    advantagesTitle: (profile.advantagesTitle || '').trim().slice(0, 160),
+    advantages: (profile.advantages || [])
+      .filter((a) => a.title.trim().length > 0)
+      .slice(0, 15)
+      .map((a) => ({
+        title: a.title.trim().slice(0, 120),
+        description: a.description.trim().slice(0, 400),
+      })),
+    founderLabel: (profile.founderLabel || '').trim().slice(0, 80),
+    founderTitle: (profile.founderTitle || '').trim().slice(0, 160),
+    founderName: (profile.founderName || DEFAULT_INSTITUTION_PROFILE.founderName).trim().slice(0, 140),
+    founderRole: (profile.founderRole || '').trim().slice(0, 140),
+    founderProfession: (profile.founderProfession || '').trim().slice(0, 180),
+    founderPhotoUrl: (profile.founderPhotoUrl || '').trim().slice(0, 500),
+    founderBioParagraphs: cleanList(profile.founderBioParagraphs, 15, 900),
+    founderMessageTitle: (profile.founderMessageTitle || '').trim().slice(0, 160),
+    founderMessageParagraphs: cleanList(profile.founderMessageParagraphs, 20, 900),
+    founderMessageQuote: (profile.founderMessageQuote || '').trim().slice(0, 600),
+    closingTitle: (profile.closingTitle || '').trim().slice(0, 160),
+    closingParagraphs: cleanList(profile.closingParagraphs, 12, 600),
+    closingHeadline: (profile.closingHeadline || '').trim().slice(0, 240),
+    contactTitle: (profile.contactTitle || '').trim().slice(0, 160),
+    contactWhatsapp: (profile.contactWhatsapp || '').trim().slice(0, 40),
+    contactWebsite: (profile.contactWebsite || '').trim().slice(0, 200),
+    institutionalCoverUrl: (profile.institutionalCoverUrl || '').trim().slice(0, 500),
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    await setDoc(doc(db, 'institution_profile', 'default'), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'institution_profile/default');
+  }
+
+  try {
+    await logAdminAudit(
+      'UPDATE_PROFIL_SAKITA',
+      'institution_profile',
+      'default',
+      'Memperbarui konten Profil Lembaga SEKOLAH AI KITA (identitas, filosofi, visi-misi, founder, kontak).',
+    );
+  } catch {
+    // Non-fatal audit
+  }
+}
+
+export async function fetchPublicLearningTracks(): Promise<LearningTrack[]> {
+  try {
+    const q = query(collection(db, 'learning_tracks'), where('isActive', '==', true));
+    const snap = await getDocs(q);
+    if (snap.empty) return [...DEFAULT_LEARNING_TRACKS];
+    return snap.docs
+      .map((d) => ({ ...(d.data() as LearningTrack), id: d.id }))
+      .sort((a, b) => (a.orderNumber || 0) - (b.orderNumber || 0));
+  } catch {
+    return [...DEFAULT_LEARNING_TRACKS];
+  }
+}
+
+export async function saveLearningTrack(track: LearningTrack, isNew: boolean): Promise<void> {
+  const cleanId = (track.id || track.name)
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 100);
+  if (cleanId.length < 2) {
+    throw new Error('ID bidang pembelajaran minimal 2 karakter.');
+  }
+
+  const ref = doc(db, 'learning_tracks', cleanId);
+  const payload = {
+    id: cleanId,
+    number: (track.number || String(track.orderNumber || 1).padStart(2, '0')).trim().slice(0, 10),
+    name: track.name.trim().slice(0, 120),
+    fieldTitle: track.fieldTitle.trim().slice(0, 140),
+    description: track.description.trim().slice(0, 800),
+    icon: (track.icon || 'Code2').trim().slice(0, 40),
+    orderNumber: Math.max(1, Math.min(1000, Math.round(Number(track.orderNumber) || 1))),
+    isActive: Boolean(track.isActive),
+    linkedProgramIds: (track.linkedProgramIds || [])
+      .map((id) => id.trim())
+      .filter(Boolean)
+      .slice(0, 20),
+  };
+
+  try {
+    const existingSnap = await getDoc(ref);
+    if (!existingSnap.exists()) {
+      await setDoc(ref, {
+        ...payload,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      const existingData = existingSnap.data() as Record<string, unknown>;
+      await setDoc(ref, {
+        ...payload,
+        createdAt: existingData.createdAt ?? serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(
+      error,
+      isNew ? OperationType.CREATE : OperationType.UPDATE,
+      `learning_tracks/${cleanId}`,
+    );
+  }
+
+  try {
+    await logAdminAudit(
+      isNew ? 'TAMBAH_BIDANG_AI' : 'UPDATE_BIDANG_AI',
+      'learning_track',
+      cleanId,
+      `${isNew ? 'Menambahkan' : 'Memperbarui'} bidang pembelajaran "${payload.name}".`,
+    );
+  } catch {
+    // Non-fatal
+  }
+}
+
+export async function deleteLearningTrack(track: LearningTrack): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'learning_tracks', track.id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `learning_tracks/${track.id}`);
+  }
+  try {
+    await logAdminAudit(
+      'HAPUS_BIDANG_AI',
+      'learning_track',
+      track.id,
+      `Menghapus bidang pembelajaran "${track.name}".`,
+    );
+  } catch {
+    // Non-fatal
+  }
+}
+
+export async function seedDefaultLearningTracks(): Promise<number> {
+  let count = 0;
+  for (const track of DEFAULT_LEARNING_TRACKS) {
+    const ref = doc(db, 'learning_tracks', track.id);
+    const snap = await getDoc(ref);
+    if (!snap.exists()) {
+      await saveLearningTrack(track, true);
+      count += 1;
+    }
+  }
+  return count;
+}
+
+export async function fetchPublicAiTools(): Promise<AiToolItem[]> {
+  try {
+    const q = query(collection(db, 'ai_tools'), where('isActive', '==', true));
+    const snap = await getDocs(q);
+    if (snap.empty) return [...DEFAULT_AI_TOOLS];
+    return snap.docs
+      .map((d) => ({ ...(d.data() as AiToolItem), id: d.id }))
+      .sort((a, b) => (a.orderNumber || 0) - (b.orderNumber || 0));
+  } catch {
+    return [...DEFAULT_AI_TOOLS];
+  }
+}
+
+export async function saveAiTool(tool: AiToolItem, isNew: boolean): Promise<void> {
+  const cleanId = (tool.id || tool.name)
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 100);
+  if (cleanId.length < 2) {
+    throw new Error('ID tool AI minimal 2 karakter.');
+  }
+
+  const validCats: AiToolCategory[] = [
+    'assistant_productivity',
+    'application_development',
+    'creative_multimedia',
+  ];
+  const category: AiToolCategory = validCats.includes(tool.category)
+    ? tool.category
+    : 'assistant_productivity';
+  const officialUrl = (tool.officialUrl || '').trim().slice(0, 500);
+  if (officialUrl && !isSafeHttpUrl(officialUrl)) {
+    throw new Error('URL resmi tool AI harus diawali https:// atau http://.');
+  }
+
+  const ref = doc(db, 'ai_tools', cleanId);
+  const payload = {
+    id: cleanId,
+    name: tool.name.trim().slice(0, 120),
+    category,
+    description: (tool.description || '').trim().slice(0, 500),
+    logoUrl: (tool.logoUrl || '').trim().slice(0, 500),
+    officialUrl,
+    orderNumber: Math.max(1, Math.min(1000, Math.round(Number(tool.orderNumber) || 1))),
+    isActive: Boolean(tool.isActive),
+  };
+
+  try {
+    const existingSnap = await getDoc(ref);
+    if (!existingSnap.exists()) {
+      await setDoc(ref, {
+        ...payload,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      const existingData = existingSnap.data() as Record<string, unknown>;
+      await setDoc(ref, {
+        ...payload,
+        createdAt: existingData.createdAt ?? serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(
+      error,
+      isNew ? OperationType.CREATE : OperationType.UPDATE,
+      `ai_tools/${cleanId}`,
+    );
+  }
+
+  try {
+    await logAdminAudit(
+      isNew ? 'TAMBAH_TOOL_AI' : 'UPDATE_TOOL_AI',
+      'ai_tool',
+      cleanId,
+      `${isNew ? 'Menambahkan' : 'Memperbarui'} tool AI "${payload.name}".`,
+    );
+  } catch {
+    // Non-fatal
+  }
+}
+
+export async function deleteAiTool(tool: AiToolItem): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'ai_tools', tool.id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `ai_tools/${tool.id}`);
+  }
+  try {
+    await logAdminAudit(
+      'HAPUS_TOOL_AI',
+      'ai_tool',
+      tool.id,
+      `Menghapus tool AI "${tool.name}".`,
+    );
+  } catch {
+    // Non-fatal
+  }
+}
+
+export async function seedDefaultAiTools(): Promise<number> {
+  let count = 0;
+  for (const tool of DEFAULT_AI_TOOLS) {
+    const ref = doc(db, 'ai_tools', tool.id);
+    const snap = await getDoc(ref);
+    if (!snap.exists()) {
+      await saveAiTool(tool, true);
+      count += 1;
+    }
+  }
+  return count;
+}
+
+export interface CreateFreeClassRegistrationInput {
+  programId: string;
+  programName: string;
+  fullName: string;
+  whatsapp: string;
+  email: string;
+  profession: string;
+  city: string;
+  institution?: string;
+}
+
+export async function createFreeClassRegistration(
+  input: CreateFreeClassRegistrationInput,
+): Promise<FreeClassRegistration> {
+  const normalizedWhatsapp = normalizeWhatsappID(input.whatsapp);
+  if (!/^62[0-9]{8,15}$/.test(normalizedWhatsapp)) {
+    throw new Error('Format nomor WhatsApp tidak valid. Contoh: 081234567890.');
+  }
+  const cleanEmail = input.email.trim().toLowerCase().slice(0, 160);
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    throw new Error('Format alamat email tidak valid.');
+  }
+
+  const regId = makeClientId('freg');
+  const payload = {
+    id: regId,
+    programId: input.programId.trim().slice(0, 100),
+    programName: input.programName.trim().slice(0, 180),
+    fullName: input.fullName.trim().slice(0, 140),
+    whatsapp: normalizedWhatsapp,
+    email: cleanEmail,
+    profession: input.profession.trim().slice(0, 120),
+    city: input.city.trim().slice(0, 100),
+    institution: (input.institution || '').trim().slice(0, 180),
+    createdAt: serverTimestamp(),
+  };
+
+  try {
+    await setDoc(doc(db, 'free_registrations', regId), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `free_registrations/${regId}`);
+  }
+
+  return {
+    ...payload,
+    createdAt: new Date().toISOString(),
+  };
+}
+
+export async function deleteFreeClassRegistration(reg: FreeClassRegistration): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'free_registrations', reg.id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `free_registrations/${reg.id}`);
+  }
+}
+
