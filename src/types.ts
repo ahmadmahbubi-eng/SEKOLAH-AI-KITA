@@ -15,7 +15,7 @@ export type RegistrationStatus =
   | 'cancelled'
   | 'expired';
 
-export type ProgramStatus = 'open' | 'upcoming' | 'closed' | 'archived' | 'draft';
+export type ProgramStatus = 'open' | 'upcoming' | 'closed' | 'completed' | 'archived' | 'draft';
 
 export type ProgramFormat = 'offline' | 'online' | 'hybrid';
 
@@ -303,6 +303,20 @@ export interface Program {
   whatsappMessage?: string;
   fridayBreakNote?: string;
   freeAccessNote?: string;
+  theme?: string;
+  regionLabel?: string;
+  showQuota?: boolean;
+  freeMarketingNarrative?: string[];
+  freeSyllabusNote?: string;
+  freeExampleApps?: string[];
+  freeBonusTitle?: string;
+  freeBonusSubtitle?: string;
+  freeBonusPoints?: string[];
+  freeBonusAuthor?: string;
+  freeBonusCoverUrl?: string;
+  freeBonusNote?: string;
+  freeZoomPrivateUrl?: string;
+  freeFaqs?: FaqItem[];
   createdAt?: Timestamp | unknown;
   updatedAt?: Timestamp | unknown;
 }

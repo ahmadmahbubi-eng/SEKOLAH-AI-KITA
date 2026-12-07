@@ -15,6 +15,7 @@ import {
   Copy,
   ExternalLink,
   FileCheck2,
+  Gift,
   GraduationCap,
   ImageIcon,
   Info,
@@ -30,6 +31,7 @@ import {
   Target,
   UserCheck,
   Users,
+  Video,
   X,
 } from 'lucide-react';
 import { BrandMark } from '../components/BrandMark';
@@ -43,6 +45,7 @@ import { useToast } from '../context/ToastContext';
 import {
   DAILY_SESSION_TIMETABLE,
   DEFAULT_DEMO_APPS,
+  DEFAULT_MERANGIN_FREE_CLASS,
   DEFAULT_PALEMBANG_PROGRAM,
   DEFAULT_PROGRAM,
   DEFAULT_TRAINERS,
@@ -53,6 +56,8 @@ import {
   getProgramStatusLabel,
   INITIAL_FACILITIES,
   INITIAL_JAMBI_DAY_SCHEDULES,
+  MERANGIN_FREE_CLASS_ID,
+  MERANGIN_FREE_CLASS_SLUG,
   OFFICIAL_JAMBI_WA_MESSAGE,
 } from '../lib/defaults';
 import { computeRemainingSeats, formatRupiah, toWhatsappLink } from '../lib/format';
@@ -69,6 +74,7 @@ import {
   fetchPublicPrograms,
   fetchPublicTrainers,
   fetchWebsiteSettings,
+  isDraftPreviewEnvironment,
   isSafeHttpUrl,
 } from '../lib/sakitaService';
 import {
@@ -212,6 +218,7 @@ export function LandingPage({
     DEFAULT_INSTITUTION_PROFILE,
   );
   const [programs, setPrograms] = useState<Program[]>([DEFAULT_PROGRAM, DEFAULT_PALEMBANG_PROGRAM]);
+  const [freeClasses, setFreeClasses] = useState<Program[]>([DEFAULT_MERANGIN_FREE_CLASS]);
   const [trainers, setTrainers] = useState<TrainerProfile[]>(DEFAULT_TRAINERS);
   const [demoApps, setDemoApps] = useState<DemoAppItem[]>(DEFAULT_DEMO_APPS);
   const [selectedProgramId, setSelectedProgramId] = useState<string>(DEFAULT_PROGRAM.id);
@@ -305,6 +312,31 @@ export function LandingPage({
           const featured = bySlug || visiblePrograms.find((p) => p.isFeatured) || visiblePrograms[0];
           setSelectedProgramId(featured.id);
         }
+
+        // Dynamic Free Zoom Classes for Beranda ("Kelas Gratis SAKITA") — separated from paid programs
+        let visibleFreeClasses = dbPrograms.filter(
+          (p) =>
+            (p.isFree === true || p.programType === 'free_zoom_class') &&
+            (p.status === 'open' || p.status === 'upcoming'),
+        );
+        if (isDraftPreviewEnvironment()) {
+          const alreadyHasMerangin = visibleFreeClasses.some(
+            (p) => p.id === MERANGIN_FREE_CLASS_ID || p.slug === MERANGIN_FREE_CLASS_SLUG,
+          );
+          if (!alreadyHasMerangin) {
+            const meranginDraft = await fetchProgramBySlugOrId(MERANGIN_FREE_CLASS_ID).catch(
+              () => DEFAULT_MERANGIN_FREE_CLASS,
+            );
+            if (meranginDraft && meranginDraft.status !== 'archived') {
+              visibleFreeClasses = [...visibleFreeClasses, meranginDraft];
+            }
+          }
+        }
+        visibleFreeClasses.sort((a, b) => {
+          if (a.status !== b.status) return a.status === 'open' ? -1 : 1;
+          return a.name.localeCompare(b.name);
+        });
+        setFreeClasses(visibleFreeClasses);
       } catch (err) {
         console.warn('Menggunakan konten bawaan sementara:', err);
       }
@@ -1362,6 +1394,116 @@ export function LandingPage({
                             className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#D4B77C] px-4 text-xs font-bold text-[#0B192E] transition-colors hover:bg-[#E2C994] sm:text-sm"
                           >
                             <span>Lihat Pelatihan {cityLabel}</span>
+                            <ArrowRight className="h-4 w-4" />
+                          </button>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Kelas Gratis SAKITA (Compact dedicated section separated from paid bootcamps) */}
+            {!isDedicatedEventRoute && freeClasses.length > 0 && (
+              <div id="kelas-gratis-beranda" className="mt-7 border-t border-slate-800 pt-7">
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+                  <div>
+                    <p className="font-mono text-xs font-semibold uppercase tracking-[0.16em] text-emerald-400">
+                      FREE ZOOM CLASS · GRATIS (Rp0)
+                    </p>
+                    <h3 className="mt-1 font-display text-2xl font-bold tracking-tight text-[#FFFFFF] sm:text-3xl">
+                      Kelas Gratis SAKITA
+                    </h3>
+                    <p className="mt-1 text-sm text-[#CBD5E1]">
+                      Mulai Perjalanan Belajar AI Bersama Kami.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => navigate('/kelas-gratis')}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#D4B77C] hover:underline sm:text-sm"
+                  >
+                    <span>Lihat Halaman Kelas Gratis</span>
+                    <ArrowRight className="h-4 w-4" />
+                  </button>
+                </div>
+
+                <div className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-2">
+                  {freeClasses.map((fc) => {
+                    const isFcDraft = fc.status === 'draft';
+                    const hasBonus = Boolean(fc.freeBonusTitle?.trim() || fc.freeBonusPoints?.length);
+                    return (
+                      <article
+                        key={fc.id}
+                        className="flex flex-col justify-between rounded-2xl border border-emerald-500/25 bg-gradient-to-b from-[#0D1E38]/95 to-[#081324] p-5 transition-colors hover:border-[#D4B77C]/60 sm:p-6"
+                      >
+                        <div>
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="inline-flex items-center gap-1 rounded border border-emerald-400/35 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-emerald-300">
+                                <Video className="h-3 w-3" />
+                                <span>{fc.batchLabel || 'FREE ZOOM CLASS'}</span>
+                              </span>
+                              <span className="rounded border border-[#D4B77C]/35 bg-[#D4B77C]/10 px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-[#E2C994]">
+                                GRATIS
+                              </span>
+                              {isFcDraft && (
+                                <span className="rounded border border-amber-400/40 bg-amber-500/15 px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                                  DRAFT PREVIEW
+                                </span>
+                              )}
+                            </div>
+                            <span className="text-[11px] font-semibold text-emerald-300">
+                              {getProgramStatusLabel(fc.status)}
+                            </span>
+                          </div>
+
+                          <h4 className="mt-3 font-display text-lg font-bold text-[#FFFFFF] sm:text-xl">
+                            {fc.name}
+                          </h4>
+                          {fc.theme?.trim() && (
+                            <p className="mt-1 text-xs font-medium text-[#E2C994] sm:text-sm">
+                              &ldquo;{fc.theme}&rdquo;
+                            </p>
+                          )}
+
+                          <dl className="mt-3.5 space-y-1.5 text-xs text-[#CBD5E1] sm:text-sm">
+                            <div className="flex items-center gap-2">
+                              <Calendar className="h-3.5 w-3.5 shrink-0 text-[#D4B77C]" />
+                              <span>
+                                {fc.dateLabel} · {fc.freeTimeLabel || fc.durationLabel}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <Video className="h-3.5 w-3.5 shrink-0 text-[#D4B77C]" />
+                              <span>{fc.location}</span>
+                            </div>
+                            {fc.regionLabel?.trim() && (
+                              <div className="flex items-center gap-2">
+                                <MapPin className="h-3.5 w-3.5 shrink-0 text-[#D4B77C]" />
+                                <span>{fc.regionLabel}</span>
+                              </div>
+                            )}
+                          </dl>
+
+                          {hasBonus && (
+                            <div className="mt-3.5 inline-flex items-center gap-1.5 rounded-lg border border-[#D4B77C]/30 bg-[#D4B77C]/10 px-3 py-1.5 text-[11px] font-semibold text-[#F5E3B8]">
+                              <Gift className="h-3.5 w-3.5 text-[#D4B77C]" />
+                              <span>Bonus E-book Gratis untuk Peserta</span>
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="mt-5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              navigate(`/kelas-gratis/${encodeURIComponent(fc.slug || fc.id)}`)
+                            }
+                            className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-[#D4B77C]/50 bg-[#D4B77C]/12 px-4 text-xs font-bold text-[#F5E3B8] transition-colors hover:bg-[#D4B77C] hover:text-[#0B192E] sm:text-sm"
+                          >
+                            <span>Lihat Detail Kelas</span>
                             <ArrowRight className="h-4 w-4" />
                           </button>
                         </div>

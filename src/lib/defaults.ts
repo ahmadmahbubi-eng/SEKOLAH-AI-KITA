@@ -418,6 +418,8 @@ export function getProgramStatusLabel(status: Program['status']): string {
       return 'Draft (Preview)';
     case 'closed':
       return 'Pendaftaran Ditutup';
+    case 'completed':
+      return 'Selesai';
     case 'archived':
       return 'Diarsipkan';
     default:
@@ -752,6 +754,220 @@ export const DEFAULT_PALEMBANG_PROGRAM: Program = {
   seoTitle: 'Pelatihan AI Palembang 2027 | SAKITA Intensive AI Bootcamp',
   seoDescription:
     'Pelatihan membuat aplikasi, website dan landing page dengan AI tanpa harus bisa coding. Ikuti SAKITA Intensive AI Bootcamp tanggal 1–3 Januari 2027 di Hayo Hotel Palembang.',
+};
+
+export const MERANGIN_FREE_CLASS_ID = 'sakita-merangin-free-zoom-des-2026';
+export const MERANGIN_FREE_CLASS_SLUG = 'free-zoom-class-merangin-desember-2026';
+export const MERANGIN_WA_GROUP_URL =
+  'https://chat.whatsapp.com/D2J9VNHcvheDWHU2BM9g7p?s=cl&p=i&iam=2';
+
+export const INITIAL_MERANGIN_CURRICULUM: ProjectItem[] = [
+  {
+    number: '01',
+    icon: 'BookOpen',
+    title: 'Mengenal potensi AI dalam pendidikan',
+    description:
+      'Memahami peran kecerdasan buatan untuk membantu efisiensi, layanan, dan inovasi di lingkungan sekolah serta pesantren.',
+    benefit: 'Peserta melihat gambaran utuh peluang pemanfaatan AI yang aman dan relevan bagi lembaga pendidikan.',
+  },
+  {
+    number: '02',
+    icon: 'LayoutDashboard',
+    title: 'Mengenal cara membuat aplikasi tanpa harus menguasai coding',
+    description:
+      'Pengenalan alur kerja merancang kebutuhan fitur hingga membentuk aplikasi digital dengan pendekatan ramah pemula.',
+    benefit: 'Menghilangkan kekhawatiran teknis sehingga pendidik non-IT pun percaya diri memulai.',
+  },
+  {
+    number: '03',
+    icon: 'Sparkles',
+    title: 'Demonstrasi pembuatan aplikasi menggunakan bantuan AI',
+    description:
+      'Sesi demonstrasi langsung bagaimana sebuah ide kebutuhan lembaga pendidikan diwujudkan menjadi tampilan aplikasi nyata.',
+    benefit: 'Peserta menyaksikan sendiri proses pembuatan aplikasi secara praktis, mudah, dan terarah.',
+  },
+  {
+    number: '04',
+    icon: 'GraduationCap',
+    title: 'Mengenal berbagai aplikasi yang dapat dikembangkan oleh sekolah dan pesantren',
+    description:
+      'Ulasan contoh sistem digital pendidikan mulai dari PPDB, keuangan/SPP, akademik, CBT, absensi, tahfizh, hingga dashboard pimpinan.',
+    benefit: 'Membantu sekolah dan pesantren memetakan prioritas digitalisasi sesuai kebutuhan masing-masing.',
+  },
+  {
+    number: '05',
+    icon: 'Building2',
+    title: 'Peluang membangun kemandirian digital lembaga pendidikan',
+    description:
+      'Bagaimana sekolah dan pesantren dapat merancang solusi digital internal secara mandiri tanpa selalu bergantung pada vendor luar.',
+    benefit: 'Mendorong efisiensi biaya sekaligus kedaulatan sistem informasi di lembaga pendidikan.',
+  },
+  {
+    number: '06',
+    icon: 'Globe',
+    title: 'Mengenal jalur pembelajaran pengembangan aplikasi dengan AI',
+    description:
+      'Pemetaan tahapan belajar terstruktur dari pengenalan dasar hingga mampu membangun dan mempublikasikan aplikasi secara mandiri.',
+    benefit: 'Peserta mengetahui langkah lanjutan yang jelas setelah selesai mengikuti Free Zoom Class.',
+  },
+  {
+    number: '07',
+    icon: 'CalendarCheck',
+    title: 'Diskusi dan tanya jawab',
+    description:
+      'Ruang dialog langsung untuk membahas tantangan digitalisasi di sekolah atau pesantren peserta di Kabupaten Merangin.',
+    benefit: 'Peserta mendapatkan jawaban langsung sesuai kondisi nyata lembaga masing-masing.',
+  },
+];
+
+export const INITIAL_MERANGIN_FAQS: FaqItem[] = [
+  {
+    question: 'Apakah kelas ini berbayar?',
+    answer: 'Tidak. Free Zoom Class Merangin sepenuhnya gratis (Rp0).',
+  },
+  {
+    question: 'Siapa yang dapat mengikuti kelas?',
+    answer:
+      'Guru, ustadz, ustadzah, kepala sekolah, pemilik sekolah, pimpinan pesantren, ketua yayasan, tenaga kependidikan, dan pengelola lembaga pendidikan di Kabupaten Merangin.',
+  },
+  {
+    question: 'Apakah harus bisa coding?',
+    answer:
+      'Tidak. Kelas ini ramah bagi pemula dan dirancang khusus agar mudah dipahami tanpa latar belakang IT maupun pengalaman coding.',
+  },
+  {
+    question: 'Bagaimana cara mendapatkan link Zoom?',
+    answer:
+      'Bergabunglah ke grup WhatsApp resmi peserta. Link Zoom Meeting dan informasi pelaksanaan akan dibagikan melalui grup tersebut.',
+  },
+  {
+    question: 'Apakah peserta mendapatkan bonus?',
+    answer:
+      'Ya. Peserta yang mendaftar dan mengikuti Free Zoom Class mendapatkan bonus e-book "Bikin Aplikasi dalam Hitungan Menit" melalui mekanisme yang ditentukan admin.',
+  },
+  {
+    question: 'Apakah kelas ini sama dengan pelatihan intensif SAKITA?',
+    answer:
+      'Tidak. Free Zoom Class merupakan kelas pengenalan dan demonstrasi. Pelatihan intensif (Bootcamp SAKITA) merupakan program pembelajaran tiga hari yang lebih mendalam dan berorientasi pada praktik langsung.',
+  },
+];
+
+export const OFFICIAL_MERANGIN_POSTER_URL =
+  '/assets/aistudio/Poster_Zoom_Class_Sekolah_AI_Kita_Merangin__2__9e0adcab.png';
+
+export const OFFICIAL_MERANGIN_EBOOK_COVER_URL =
+  '/assets/aistudio/ebook_cover_merangin_sakita.png';
+
+export const DEFAULT_MERANGIN_FREE_CLASS: Program = {
+  id: MERANGIN_FREE_CLASS_ID,
+  slug: MERANGIN_FREE_CLASS_SLUG,
+  name: 'MERANGIN SEKOLAH AI KITA (SAKITA)',
+  city: 'Kabupaten Merangin, Provinsi Jambi',
+  regionLabel: 'KHUSUS KABUPATEN MERANGIN',
+  batchLabel: 'FREE ZOOM CLASS',
+  theme: 'Saatnya Sekolah dan Pesantren Mandiri dalam Teknologi!',
+  description:
+    'Free Zoom Class khusus sekolah dan pesantren di Kabupaten Merangin untuk mengenal cara membuat aplikasi sendiri menggunakan bantuan AI secara praktis, mudah, dan terarah tanpa harus bisa coding.',
+  dateLabel: 'Rabu, 9 Desember 2026',
+  startDateIso: '2026-12-09T20:00:00+07:00',
+  endDateIso: '2026-12-09T21:30:00+07:00',
+  durationLabel: '20.00 WIB · Online via Zoom Meeting',
+  freeTimeLabel: '20.00 WIB',
+  location: 'Online melalui Zoom Meeting',
+  price: 0,
+  quota: 1000,
+  showQuota: false,
+  confirmedCount: 0,
+  reservedCount: 0,
+  waitlistCount: 0,
+  registrationSeq: 0,
+  reservationHours: 48,
+  projectCount: 7,
+  targetRevenue: 0,
+  status: 'open',
+  isFeatured: false,
+  category: 'AI Application Development · AI Education',
+  format: 'online',
+  eventType: 'Free Zoom Class',
+  programType: 'free_zoom_class',
+  isFree: true,
+  learningTrackId: 'sakita-ai-education',
+  mentorIds: ['ahmad-mahbubi-an'],
+  packages: [],
+  daySchedules: [],
+  facilities: [
+    'Gratis biaya pendaftaran (Rp0)',
+    'Sesi pengenalan & demonstrasi langsung via Zoom Meeting',
+    'Ramah pemula tanpa harus bisa coding',
+    'Bonus E-book Gratis: Bikin Aplikasi dalam Hitungan Menit',
+    'Sesi diskusi dan tanya jawab khusus sekolah & pesantren Merangin',
+  ],
+  curriculum: INITIAL_MERANGIN_CURRICULUM,
+  headline: 'Saatnya Sekolah dan Pesantren\ndi Kabupaten Merangin\nMandiri dalam Teknologi!',
+  subheadline: 'Belajar Membuat Aplikasi Sendiri dengan AI, Tanpa Harus Bisa Coding.',
+  bannerUrl: OFFICIAL_MERANGIN_POSTER_URL,
+  hotelGallery: [],
+  targetAudience: [
+    { role: 'Guru', desc: 'Mengenal cara memanfaatkan AI untuk menghadirkan alat bantu pembelajaran dan administrasi kelas.' },
+    { role: 'Ustadz dan Ustadzah', desc: 'Mendukung pembinaan, pemantauan tahfizh, dan pengelolaan kegiatan santri secara tertib.' },
+    { role: 'Kepala Sekolah', desc: 'Memetakan kemandirian sistem digital sekolah agar pengelolaan akademik lebih rapi.' },
+    { role: 'Pemilik Sekolah', desc: 'Melihat peluang efisiensi operasional dan penguatan daya saing digital lembaga.' },
+    { role: 'Pimpinan Pesantren', desc: 'Merancang ekosistem digital pesantren sesuai kebutuhan khas kepesantrenan.' },
+    { role: 'Ketua Yayasan', desc: 'Menentukan arah kemandirian teknologi lembaga pendidikan secara berkelanjutan.' },
+    { role: 'Tenaga Kependidikan', desc: 'Mempermudah alur pendataan, absensi, surat-menyurat, dan layanan warga sekolah.' },
+    { role: 'Pengelola Administrasi Pendidikan', desc: 'Mengenal sistem pencatatan PPDB, keuangan/SPP, dan arsip digital lembaga.' },
+  ],
+  freeTargetAudience:
+    'Khusus sekolah dan pesantren di Kabupaten Merangin (Guru, Ustadz/Ustadzah, Kepala Sekolah, Pemilik Sekolah, Pimpinan Pesantren, Ketua Yayasan, Tenaga Kependidikan & Pengelola Administrasi Pendidikan).',
+  freeRedirectMode: 'whatsapp',
+  freeRedirectUrl: MERANGIN_WA_GROUP_URL,
+  whatsappGroupUrl: MERANGIN_WA_GROUP_URL,
+  freeAccessNote:
+    'Silakan bergabung ke grup WhatsApp resmi peserta. Link Zoom Meeting dan informasi pelaksanaan akan dibagikan melalui grup tersebut.',
+  freeMarketingNarrative: [
+    'Para Tuan Guru, Ustadz dan Ustadzah yang kami hormati.',
+    'Di tengah pesatnya perkembangan teknologi, sudah saatnya sekolah dan pesantren tidak hanya menjadi pengguna teknologi, tetapi juga mampu menciptakan teknologi sendiri.',
+    'Bayangkan jika lembaga pendidikan kita mampu membuat aplikasi sesuai kebutuhan masing-masing, tanpa harus menguasai bahasa pemrograman atau coding.',
+    'Sekolah dan pesantren dapat mulai mengembangkan sistem digital sendiri untuk membantu pengelolaan pendidikan, administrasi, keuangan dan berbagai kebutuhan lembaga.',
+    'Untuk itulah SEKOLAH AI KITA (SAKITA) hadir melalui Free Zoom Class khusus sekolah dan pesantren di Kabupaten Merangin.',
+    'Melalui kelas gratis ini, peserta akan diperkenalkan dengan cara membuat aplikasi menggunakan bantuan AI secara praktis, mudah dan terarah.',
+    'Mari bersama-sama membangun kemandirian digital sekolah dan pesantren.',
+    'Dari Pengguna Teknologi Menjadi Pencipta Teknologi.',
+  ],
+  freeSyllabusNote:
+    'Catatan: Free Zoom Class ini merupakan kelas pengenalan dan demonstrasi, bukan pelatihan intensif tiga hari seperti Bootcamp SAKITA.',
+  freeExampleApps: [
+    'Aplikasi PPDB Online',
+    'Aplikasi Keuangan dan SPP',
+    'Aplikasi Akademik',
+    'Aplikasi Ujian Online (CBT)',
+    'Aplikasi Absensi Digital',
+    'Aplikasi Tahfizh',
+    'Aplikasi Adab dan Ibadah Santri',
+    'Aplikasi Manajemen Asrama',
+    'Dashboard Pimpinan',
+    'Website Sekolah dan Pesantren',
+  ],
+  freeBonusTitle: 'BIKIN APLIKASI DALAM HITUNGAN MENIT',
+  freeBonusSubtitle: 'E-book Panduan Praktis untuk Pemula.',
+  freeBonusPoints: [
+    'Panduan membuat aplikasi dari nol.',
+    'Teknik menyusun prompt yang efektif.',
+    'Panduan mempublikasikan aplikasi.',
+    'Pengenalan database dan login.',
+    '12 ide aplikasi dan contoh perintah.',
+  ],
+  freeBonusAuthor: 'Ahmad Mahbubi AN, S.H., M.Pd. — Praktisi AI dan Founder SEKOLAH AI KITA',
+  freeBonusCoverUrl: OFFICIAL_MERANGIN_EBOOK_COVER_URL,
+  freeBonusNote: 'Daftar dan ikuti Free Zoom Class untuk mendapatkan bonus e-book gratis.',
+  freeZoomPrivateUrl: '',
+  freeFaqs: INITIAL_MERANGIN_FAQS,
+  contactWhatsapp: OFFICIAL_SAKITA_WHATSAPP,
+  whatsappMessage:
+    "Assalamu'alaikum Admin SAKITA, saya ingin mendapatkan informasi Free Zoom Class Merangin (Rabu, 9 Desember 2026 pukul 20.00 WIB).",
+  seoTitle: 'Free Zoom Class Merangin | SEKOLAH AI KITA',
+  seoDescription:
+    'Ikuti Free Zoom Class SEKOLAH AI KITA khusus sekolah dan pesantren Kabupaten Merangin. Belajar mengenal cara membuat aplikasi dengan AI tanpa coding. Gratis dan bonus e-book.',
 };
 
 export const OFFICIAL_HOTEL_GALLERY: HotelPhotoItem[] = [

@@ -544,7 +544,13 @@ export function AdminDashboardPage({ navigate }: AdminDashboardPageProps) {
                 registrations={registrations}
                 learningTracks={learningTracks}
                 freeRegistrations={freeRegistrations}
-                onPreviewProgram={(slug) => navigate(`/event/${encodeURIComponent(slug)}`)}
+                onPreviewProgram={(slug, isFree) =>
+                  navigate(
+                    isFree
+                      ? `/kelas-gratis/${encodeURIComponent(slug)}`
+                      : `/pelatihan/${encodeURIComponent(slug)}`,
+                  )
+                }
               />
             )}
 

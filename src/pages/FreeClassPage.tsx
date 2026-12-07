@@ -5,6 +5,8 @@ import {
   CheckCircle2,
   Clock,
   ExternalLink,
+  Gift,
+  MapPin,
   MessageCircle,
   Users,
   Video,
@@ -15,22 +17,28 @@ import { SiteFooter } from '../components/layout/SiteFooter';
 import { SiteHeader } from '../components/layout/SiteHeader';
 import { useToast } from '../context/ToastContext';
 import {
+  DEFAULT_MERANGIN_FREE_CLASS,
   DEFAULT_TRAINERS,
   DEFAULT_WEBSITE_SETTINGS,
   getProgramStatusLabel,
+  MERANGIN_FREE_CLASS_ID,
+  MERANGIN_FREE_CLASS_SLUG,
 } from '../lib/defaults';
 import { toWhatsappLink } from '../lib/format';
 import {
   DEFAULT_INSTITUTION_PROFILE,
   DEFAULT_LEARNING_TRACKS,
 } from '../lib/institutionalDefaults';
+import { trackMetaFreeClassWhatsappClick } from '../lib/metaPixel';
 import {
   createFreeClassRegistration,
   fetchInstitutionProfile,
+  fetchProgramBySlugOrId,
   fetchPublicLearningTracks,
   fetchPublicPrograms,
   fetchPublicTrainers,
   fetchWebsiteSettings,
+  isDraftPreviewEnvironment,
   isSafeHttpUrl,
 } from '../lib/sakitaService';
 import { applyPageSeo, SEO_DEFAULTS } from '../lib/seo';
@@ -50,10 +58,10 @@ export function FreeClassPage({ navigate }: FreeClassPageProps) {
   const { toast } = useToast();
   const [settings, setSettings] = useState<WebsiteSettings>(DEFAULT_WEBSITE_SETTINGS);
   const [profile, setProfile] = useState<InstitutionProfile>(DEFAULT_INSTITUTION_PROFILE);
-  const [freeClasses, setFreeClasses] = useState<Program[]>([]);
+  const [freeClasses, setFreeClasses] = useState<Program[]>([DEFAULT_MERANGIN_FREE_CLASS]);
   const [tracks, setTracks] = useState<LearningTrack[]>(DEFAULT_LEARNING_TRACKS);
   const [trainers, setTrainers] = useState<TrainerProfile[]>(DEFAULT_TRAINERS);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
 
   // Registration modal state (for 'form' and 'confirmation' modes)
   const [activeClass, setActiveClass] = useState<Program | null>(null);
@@ -73,7 +81,7 @@ export function FreeClassPage({ navigate }: FreeClassPageProps) {
         const [webSettings, dbProfile, dbPrograms, dbTracks, dbTrainers] = await Promise.all([
           fetchWebsiteSettings().catch(() => DEFAULT_WEBSITE_SETTINGS),
           fetchInstitutionProfile().catch(() => DEFAULT_INSTITUTION_PROFILE),
-          fetchPublicPrograms().catch(() => [] as Program[]),
+          fetchPublicPrograms().catch(() => [DEFAULT_MERANGIN_FREE_CLASS] as Program[]),
           fetchPublicLearningTracks().catch(() => DEFAULT_LEARNING_TRACKS),
           fetchPublicTrainers().catch(() => DEFAULT_TRAINERS),
         ]);
@@ -83,16 +91,31 @@ export function FreeClassPage({ navigate }: FreeClassPageProps) {
         if (dbTracks.length > 0) setTracks(dbTracks);
         if (dbTrainers.length > 0) setTrainers(dbTrainers);
 
-        const publishedFree = dbPrograms
-          .filter(
-            (p) =>
-              p.status !== 'archived' &&
-              (p.isFree === true || p.programType === 'free_zoom_class'),
-          )
-          .sort((a, b) => {
-            if (a.status !== b.status) return a.status === 'open' ? -1 : 1;
-            return a.name.localeCompare(b.name);
-          });
+        let publishedFree = dbPrograms.filter(
+          (p) =>
+            p.status !== 'archived' &&
+            (p.isFree === true || p.programType === 'free_zoom_class'),
+        );
+
+        // In AI Studio preview or ?preview=merangin, include Merangin draft for 1-click admin review
+        if (isDraftPreviewEnvironment()) {
+          const alreadyHasMerangin = publishedFree.some(
+            (p) => p.id === MERANGIN_FREE_CLASS_ID || p.slug === MERANGIN_FREE_CLASS_SLUG,
+          );
+          if (!alreadyHasMerangin) {
+            const meranginDraft = await fetchProgramBySlugOrId(MERANGIN_FREE_CLASS_ID).catch(
+              () => DEFAULT_MERANGIN_FREE_CLASS,
+            );
+            if (meranginDraft && meranginDraft.status !== 'archived') {
+              publishedFree = [...publishedFree, meranginDraft];
+            }
+          }
+        }
+
+        publishedFree.sort((a, b) => {
+          if (a.status !== b.status) return a.status === 'open' ? -1 : 1;
+          return a.name.localeCompare(b.name);
+        });
         setFreeClasses(publishedFree);
       } finally {
         if (active) setLoading(false);
@@ -154,7 +177,7 @@ export function FreeClassPage({ navigate }: FreeClassPageProps) {
   };
 
   const handleOpenClassAction = (prog: Program) => {
-    if (prog.status !== 'open') return;
+    if (prog.status !== 'open' && prog.status !== 'draft') return;
     const mode = prog.freeRedirectMode || 'form';
     if (mode === 'confirmation') {
       setActiveClass(prog);
@@ -277,8 +300,13 @@ export function FreeClassPage({ navigate }: FreeClassPageProps) {
                   const track = prog.learningTrackId
                     ? trackById.get(prog.learningTrackId)
                     : undefined;
-                  const isOpen = prog.status === 'open';
+                  const isDraft = prog.status === 'draft';
+                  const isOpen = prog.status === 'open' || isDraft;
                   const directHref = isOpen ? getDirectExternalHref(prog) : null;
+                  const detailPath = `/kelas-gratis/${encodeURIComponent(prog.slug || prog.id)}`;
+                  const hasBonus = Boolean(
+                    prog.freeBonusTitle?.trim() || (prog.freeBonusPoints && prog.freeBonusPoints.length > 0),
+                  );
 
                   return (
                     <article
@@ -286,34 +314,52 @@ export function FreeClassPage({ navigate }: FreeClassPageProps) {
                       className="flex flex-col overflow-hidden rounded-2xl border border-slate-800 bg-[#0B192E] transition-colors hover:border-[#D4B77C]/45"
                     >
                       {prog.bannerUrl?.trim() && (
-                        <div className="aspect-[16/9] w-full overflow-hidden border-b border-slate-800 bg-[#081324]">
+                        <div className="border-b border-slate-800 bg-[#060C18] p-3">
                           <ResolvedAssetImage
                             src={prog.bannerUrl}
                             alt={prog.name}
-                            className="h-full w-full object-cover"
+                            className="mx-auto max-h-72 w-full rounded-lg object-contain"
                           />
                         </div>
                       )}
 
                       <div className="flex flex-1 flex-col p-6">
                         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                          <span className="font-mono font-bold tracking-wider text-emerald-400 uppercase">
-                            GRATIS · FREE ZOOM CLASS
-                          </span>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-mono font-bold tracking-wider text-emerald-400 uppercase">
+                              GRATIS · {prog.batchLabel || 'FREE ZOOM CLASS'}
+                            </span>
+                            {isDraft && (
+                              <span className="rounded border border-amber-400/40 bg-amber-500/15 px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                                DRAFT PREVIEW
+                              </span>
+                            )}
+                          </div>
                           <span className="text-[#94A3B8]">
                             {getProgramStatusLabel(prog.status)}
                           </span>
                         </div>
 
-                        {track && (
+                        {prog.regionLabel?.trim() ? (
+                          <p className="mt-1.5 inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold tracking-wider text-[#D4B77C] uppercase">
+                            <MapPin className="h-3.5 w-3.5" />
+                            <span>{prog.regionLabel}</span>
+                          </p>
+                        ) : track ? (
                           <p className="mt-1.5 font-mono text-[11px] font-semibold tracking-wider text-[#D4B77C] uppercase">
                             {track.name}
                           </p>
-                        )}
+                        ) : null}
 
                         <h2 className="mt-2 font-display text-xl font-bold text-[#FFFFFF]">
                           {prog.name}
                         </h2>
+
+                        {prog.theme?.trim() && (
+                          <p className="mt-1 text-sm font-medium text-[#E2C994]">
+                            &ldquo;{prog.theme}&rdquo;
+                          </p>
+                        )}
 
                         <p className="mt-2.5 text-sm leading-relaxed text-[#CBD5E1]">
                           {prog.description}
@@ -326,13 +372,17 @@ export function FreeClassPage({ navigate }: FreeClassPageProps) {
                           </div>
                           <div className="flex items-start gap-2.5">
                             <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#D4B77C]" />
-                            <span>{prog.freeTimeLabel || prog.durationLabel}</span>
+                            <span>
+                              {prog.freeTimeLabel || prog.durationLabel} · {prog.location}
+                            </span>
                           </div>
                           <div className="flex items-start gap-2.5">
                             <Users className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#D4B77C]" />
                             <span>
-                              Mentor: {getMentorsLabel(prog)}
-                              {prog.quota > 0 ? ` · Kuota ${prog.quota} peserta` : ''}
+                              Pemateri: {getMentorsLabel(prog)}
+                              {prog.showQuota && prog.quota > 0
+                                ? ` · Kuota ${prog.quota} peserta`
+                                : ''}
                             </span>
                           </div>
                           {prog.freeTargetAudience?.trim() && (
@@ -343,18 +393,41 @@ export function FreeClassPage({ navigate }: FreeClassPageProps) {
                           )}
                         </dl>
 
+                        {hasBonus && (
+                          <div className="mt-4 inline-flex items-center gap-2 rounded-lg border border-[#D4B77C]/30 bg-[#D4B77C]/10 px-3 py-2 text-xs font-semibold text-[#F5E3B8]">
+                            <Gift className="h-4 w-4 shrink-0 text-[#D4B77C]" />
+                            <span>Bonus E-book Gratis untuk Peserta</span>
+                          </div>
+                        )}
+
                         <p className="mt-4 text-[11px] text-[#94A3B8]">
-                          Tautan ruang Zoom dibagikan khusus kepada peserta terdaftar demi
-                          kenyamanan sesi belajar.
+                          {prog.freeAccessNote?.trim() ||
+                            'Tautan ruang Zoom dibagikan khusus kepada peserta melalui grup resmi.'}
                         </p>
 
-                        <div className="mt-5 pt-1">
+                        <div className="mt-5 grid grid-cols-1 gap-2.5 pt-1 sm:grid-cols-2">
+                          <button
+                            type="button"
+                            onClick={() => navigate(detailPath)}
+                            className="inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-slate-700 bg-[#081324] px-4 text-sm font-semibold text-[#F8FAFC] transition-colors hover:border-[#D4B77C] hover:text-[#D4B77C]"
+                          >
+                            <span>Lihat Detail</span>
+                            <ArrowRight className="h-4 w-4" />
+                          </button>
+
                           {directHref ? (
                             <a
                               href={directHref}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#D4B77C] px-5 text-sm font-bold text-[#0B192E] transition-colors hover:bg-[#E2C994]"
+                              onClick={() =>
+                                trackMetaFreeClassWhatsappClick({
+                                  programId: prog.id,
+                                  programName: prog.name,
+                                  source: 'free_class_catalog_card',
+                                })
+                              }
+                              className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-[#D4B77C] px-4 text-sm font-bold text-[#0B192E] transition-colors hover:bg-[#E2C994]"
                             >
                               <span>Daftar Gratis</span>
                               <ExternalLink className="h-4 w-4" />
@@ -364,14 +437,16 @@ export function FreeClassPage({ navigate }: FreeClassPageProps) {
                               type="button"
                               disabled={!isOpen}
                               onClick={() => handleOpenClassAction(prog)}
-                              className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#D4B77C] px-5 text-sm font-bold text-[#0B192E] transition-colors hover:bg-[#E2C994] disabled:cursor-not-allowed disabled:opacity-50"
+                              className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-[#D4B77C] px-4 text-sm font-bold text-[#0B192E] transition-colors hover:bg-[#E2C994] disabled:cursor-not-allowed disabled:opacity-50"
                             >
                               <span>
                                 {isOpen
                                   ? 'Daftar Gratis'
                                   : prog.status === 'upcoming'
                                     ? 'Segera Dibuka'
-                                    : 'Pendaftaran Ditutup'}
+                                    : prog.status === 'completed'
+                                      ? 'Kelas Selesai'
+                                      : 'Pendaftaran Ditutup'}
                               </span>
                               {isOpen && <ArrowRight className="h-4 w-4" />}
                             </button>
@@ -482,7 +557,7 @@ export function FreeClassPage({ navigate }: FreeClassPageProps) {
                         type="text"
                         value={city}
                         onChange={(e) => setCity(e.target.value)}
-                        placeholder="Contoh: Jambi, Jakarta"
+                        placeholder="Contoh: Merangin, Jambi"
                         className="mt-1 h-10 w-full rounded-lg border border-slate-700 bg-[#081324] px-3 text-sm text-white focus:border-[#D4B77C] focus:outline-none"
                       />
                     </div>
@@ -490,13 +565,13 @@ export function FreeClassPage({ navigate }: FreeClassPageProps) {
 
                   <div>
                     <label className="block text-xs font-medium text-[#CBD5E1]">
-                      Instansi / Usaha / Komunitas (Opsional)
+                      Instansi / Sekolah / Pesantren (Opsional)
                     </label>
                     <input
                       type="text"
                       value={institution}
                       onChange={(e) => setInstitution(e.target.value)}
-                      placeholder="Nama lembaga, usaha, atau sekolah"
+                      placeholder="Nama lembaga, sekolah, atau pesantren"
                       className="mt-1 h-10 w-full rounded-lg border border-slate-700 bg-[#081324] px-3 text-sm text-white focus:border-[#D4B77C] focus:outline-none"
                     />
                   </div>
@@ -538,6 +613,13 @@ export function FreeClassPage({ navigate }: FreeClassPageProps) {
                       }
                       target="_blank"
                       rel="noopener noreferrer"
+                      onClick={() =>
+                        trackMetaFreeClassWhatsappClick({
+                          programId: activeClass.id,
+                          programName: activeClass.name,
+                          source: 'free_class_modal_wa',
+                        })
+                      }
                       className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 text-sm font-bold text-white hover:bg-emerald-500"
                     >
                       <span>Buka Grup / Tautan Peserta</span>

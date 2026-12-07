@@ -19,6 +19,7 @@ import {
   DEFAULT_BANK_SETTINGS,
   DEFAULT_COMMUNITY_SETTINGS,
   DEFAULT_DEMO_APPS,
+  DEFAULT_MERANGIN_FREE_CLASS,
   DEFAULT_NOTIFICATION_SETTINGS,
   DEFAULT_PALEMBANG_PROGRAM,
   DEFAULT_PRIMARY_TRAINER,
@@ -32,6 +33,8 @@ import {
   getTrainingPackageByCode,
   isLegacyFlagshipPackages,
   isValidTrainingPackageCode,
+  MERANGIN_FREE_CLASS_ID,
+  MERANGIN_FREE_CLASS_SLUG,
   OFFICIAL_HOTEL_GALLERY,
   OFFICIAL_PRIMARY_TRAINER_PHOTO,
 } from './defaults';
@@ -375,6 +378,18 @@ function normalizeLegacyProgramDates(prog: Program): Program {
       hotelGallery: hasHotelPhotos ? prog.hotelGallery : DEFAULT_PALEMBANG_PROGRAM.hotelGallery,
     };
   }
+  if (prog.id === MERANGIN_FREE_CLASS_ID) {
+    const hasBanner = Boolean(prog.bannerUrl && prog.bannerUrl.trim().length > 0);
+    const hasBonusCover = Boolean(prog.freeBonusCoverUrl && prog.freeBonusCoverUrl.trim().length > 0);
+    if (hasBanner && hasBonusCover) return prog;
+    return {
+      ...prog,
+      bannerUrl: hasBanner ? prog.bannerUrl : DEFAULT_MERANGIN_FREE_CLASS.bannerUrl,
+      freeBonusCoverUrl: hasBonusCover
+        ? prog.freeBonusCoverUrl
+        : DEFAULT_MERANGIN_FREE_CLASS.freeBonusCoverUrl,
+    };
+  }
   if (prog.id !== DEFAULT_PROGRAM.id) return prog;
   const nextDateLabel = isLegacyProgramDateLabel(prog.dateLabel)
     ? DEFAULT_PROGRAM.dateLabel
@@ -457,12 +472,31 @@ function normalizeLegacyProgramDates(prog: Program): Program {
   };
 }
 
+export function isDraftPreviewEnvironment(): boolean {
+  if (typeof window === 'undefined') return false;
+  const previewParam = new URLSearchParams(window.location.search).get('preview');
+  if (
+    previewParam === 'merangin' ||
+    previewParam === 'palembang' ||
+    previewParam === 'all' ||
+    previewParam === 'draft'
+  ) {
+    return true;
+  }
+  const host = (window.location.hostname || '').toLowerCase();
+  return (
+    host === 'localhost' ||
+    host === '127.0.0.1' ||
+    host.endsWith('.run.app')
+  );
+}
+
 export async function fetchPublicPrograms(): Promise<Program[]> {
   const path = 'programs';
   try {
     const q = query(
       collection(db, path),
-      where('status', 'in', ['open', 'upcoming', 'closed', 'archived']),
+      where('status', 'in', ['open', 'upcoming', 'closed', 'completed', 'archived']),
     );
     const snap = await getDocs(q);
     const list = snap.docs.map((d) =>
@@ -485,6 +519,26 @@ export async function fetchPublicPrograms(): Promise<Program[]> {
         list.push(DEFAULT_PALEMBANG_PROGRAM);
       }
     }
+    const hasMerangin = list.some(
+      (p) => p.id === MERANGIN_FREE_CLASS_ID || p.slug === MERANGIN_FREE_CLASS_SLUG,
+    );
+    if (!hasMerangin) {
+      let existsAsHiddenInDb = false;
+      try {
+        const merSnap = await getDoc(doc(db, path, MERANGIN_FREE_CLASS_ID));
+        if (merSnap.exists()) {
+          const merData = merSnap.data() as Partial<Program>;
+          if (merData.status === 'archived' || merData.status === 'closed') {
+            existsAsHiddenInDb = true;
+          }
+        }
+      } catch {
+        // ignore read error; fall back to default Merangin Free Zoom Class card
+      }
+      if (!existsAsHiddenInDb) {
+        list.push(DEFAULT_MERANGIN_FREE_CLASS);
+      }
+    }
     return list;
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
@@ -498,9 +552,11 @@ export async function fetchProgramBySlugOrId(slugOrId: string): Promise<Program 
   const candidateId =
     clean === PALEMBANG_PROGRAM_SLUG
       ? PALEMBANG_PROGRAM_ID
-      : clean === DEFAULT_PROGRAM.slug
-        ? DEFAULT_PROGRAM.id
-        : clean;
+      : clean === MERANGIN_FREE_CLASS_SLUG
+        ? MERANGIN_FREE_CLASS_ID
+        : clean === DEFAULT_PROGRAM.slug
+          ? DEFAULT_PROGRAM.id
+          : clean;
 
   if (/^[a-zA-Z0-9_-]{1,128}$/.test(candidateId)) {
     try {
@@ -513,6 +569,18 @@ export async function fetchProgramBySlugOrId(slugOrId: string): Promise<Program 
     }
   }
 
+  // Fallback lookup by slug among public programs for custom admin-created events
+  try {
+    const publicList = await fetchPublicPrograms();
+    const matched = publicList.find((p) => p.slug === clean || p.id === clean);
+    if (matched) return matched;
+  } catch {
+    // ignore
+  }
+
+  if (clean === MERANGIN_FREE_CLASS_ID || clean === MERANGIN_FREE_CLASS_SLUG) {
+    return DEFAULT_MERANGIN_FREE_CLASS;
+  }
   if (clean === PALEMBANG_PROGRAM_ID || clean === PALEMBANG_PROGRAM_SLUG) {
     return DEFAULT_PALEMBANG_PROGRAM;
   }
@@ -1866,6 +1934,39 @@ export async function bootstrapAdminEnvironment(): Promise<void> {
     console.warn(`Non-fatal Palembang bootstrap warning (${DEFAULT_PALEMBANG_PROGRAM.id}):`, error);
   }
 
+  // Ensure Merangin Free Zoom Class exists in Firestore (never touches Jambi or Palembang)
+  const merRef = doc(db, 'programs', DEFAULT_MERANGIN_FREE_CLASS.id);
+  try {
+    const merSnap = await getDoc(merRef);
+    if (!merSnap.exists()) {
+      await setDoc(merRef, {
+        ...DEFAULT_MERANGIN_FREE_CLASS,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      const existingMer = merSnap.data() as Partial<Program>;
+      const merPatch: Record<string, unknown> = {};
+      if (!existingMer.bannerUrl) {
+        merPatch.bannerUrl = DEFAULT_MERANGIN_FREE_CLASS.bannerUrl;
+      }
+      if (!existingMer.freeBonusCoverUrl) {
+        merPatch.freeBonusCoverUrl = DEFAULT_MERANGIN_FREE_CLASS.freeBonusCoverUrl;
+      }
+      if (existingMer.status === 'draft' && (!existingMer.bannerUrl || !existingMer.freeBonusCoverUrl)) {
+        merPatch.status = 'open';
+      }
+      if (Object.keys(merPatch).length > 0) {
+        await updateDoc(merRef, {
+          ...merPatch,
+          updatedAt: serverTimestamp(),
+        });
+      }
+    }
+  } catch (error) {
+    console.warn(`Non-fatal Merangin bootstrap warning (${DEFAULT_MERANGIN_FREE_CLASS.id}):`, error);
+  }
+
   // Ensure default mentors (Ahmad Mahbubi AN & Bunda Yasir, S.Kom.) exist in Firestore
   for (const officialMentor of DEFAULT_TRAINERS) {
     const trainerRef = doc(db, 'trainers', officialMentor.id);
@@ -2440,6 +2541,34 @@ export async function saveProgram(
   if (rawFreeRedirectUrl && !isSafeHttpUrl(rawFreeRedirectUrl)) {
     throw new Error('Link tujuan pendaftaran kelas gratis harus diawali https:// atau http://.');
   }
+  const rawFreeZoomPrivateUrl = (program.freeZoomPrivateUrl || '').trim().slice(0, 500);
+  if (rawFreeZoomPrivateUrl && !isSafeHttpUrl(rawFreeZoomPrivateUrl)) {
+    throw new Error('Link Zoom privat harus diawali https:// atau http://.');
+  }
+  const rawFreeBonusCoverUrl = (program.freeBonusCoverUrl || '').trim().slice(0, 500);
+  if (rawFreeBonusCoverUrl && !isSafeImageUrl(rawFreeBonusCoverUrl)) {
+    throw new Error('URL cover e-book tidak valid.');
+  }
+
+  const cleanFreeMarketingNarrative = (program.freeMarketingNarrative || [])
+    .map((line) => String(line || '').trim().slice(0, 600))
+    .filter((line) => line.length > 0)
+    .slice(0, 15);
+  const cleanFreeExampleApps = (program.freeExampleApps || [])
+    .map((item) => String(item || '').trim().slice(0, 160))
+    .filter((item) => item.length > 0)
+    .slice(0, 20);
+  const cleanFreeBonusPoints = (program.freeBonusPoints || [])
+    .map((item) => String(item || '').trim().slice(0, 200))
+    .filter((item) => item.length > 0)
+    .slice(0, 15);
+  const cleanFreeFaqs = (program.freeFaqs || [])
+    .filter((f) => f && f.question?.trim() && f.answer?.trim())
+    .slice(0, 15)
+    .map((f) => ({
+      question: f.question.trim().slice(0, 240),
+      answer: f.answer.trim().slice(0, 800),
+    }));
 
   const lowestPackagePrice = isFreeProgram
     ? 0
@@ -2506,6 +2635,20 @@ export async function saveProgram(
     contactWhatsapp: (program.contactWhatsapp || '').trim().slice(0, 30),
     whatsappMessage: (program.whatsappMessage || '').trim().slice(0, 600),
     fridayBreakNote: (program.fridayBreakNote || '').trim().slice(0, 400),
+    theme: (program.theme || '').trim().slice(0, 240),
+    regionLabel: (program.regionLabel || '').trim().slice(0, 120),
+    showQuota: Boolean(program.showQuota),
+    freeMarketingNarrative: cleanFreeMarketingNarrative,
+    freeSyllabusNote: (program.freeSyllabusNote || '').trim().slice(0, 500),
+    freeExampleApps: cleanFreeExampleApps,
+    freeBonusTitle: (program.freeBonusTitle || '').trim().slice(0, 200),
+    freeBonusSubtitle: (program.freeBonusSubtitle || '').trim().slice(0, 240),
+    freeBonusPoints: cleanFreeBonusPoints,
+    freeBonusAuthor: (program.freeBonusAuthor || '').trim().slice(0, 200),
+    freeBonusCoverUrl: rawFreeBonusCoverUrl,
+    freeBonusNote: (program.freeBonusNote || '').trim().slice(0, 400),
+    freeZoomPrivateUrl: rawFreeZoomPrivateUrl,
+    freeFaqs: cleanFreeFaqs,
   };
 
   try {
@@ -2544,11 +2687,12 @@ export async function saveProgram(
     handleFirestoreError(error, isNew ? OperationType.CREATE : OperationType.UPDATE, `programs/${program.id}`);
   }
 
+  const routePrefix = isFreeProgram ? '/kelas-gratis/' : '/pelatihan/';
   await logAdminAudit(
     isNew ? 'BUAT_PROGRAM' : 'EDIT_PROGRAM',
     'program',
     program.id,
-    `${isNew ? 'Membuat' : 'Memperbarui'} program "${payload.name}" (Slug: /pelatihan/${payload.slug}, Status: ${payload.status}, Kuota: ${payload.quota})`,
+    `${isNew ? 'Membuat' : 'Memperbarui'} program "${payload.name}" (Slug: ${routePrefix}${payload.slug}, Status: ${payload.status}${isFreeProgram ? ', Kelas Gratis' : `, Kuota: ${payload.quota}`})`,
   );
 }
 
@@ -2563,6 +2707,20 @@ export async function seedPalembangDraftProgram(): Promise<'created' | 'exists'>
     return 'exists';
   }
   await saveProgram(DEFAULT_PALEMBANG_PROGRAM, true);
+  return 'created';
+}
+
+/**
+ * Safely seeds the canonical Merangin Free Zoom Class in 'draft' status ONLY if it does not yet exist.
+ * NEVER overwrites Jambi, Palembang, or any existing Merangin administrator edits.
+ */
+export async function seedMeranginFreeClassDraft(): Promise<'created' | 'exists'> {
+  const ref = doc(db, 'programs', DEFAULT_MERANGIN_FREE_CLASS.id);
+  const existing = await getDoc(ref);
+  if (existing.exists()) {
+    return 'exists';
+  }
+  await saveProgram(DEFAULT_MERANGIN_FREE_CLASS, true);
   return 'created';
 }
 

@@ -3,10 +3,12 @@ import {
   Archive,
   Calendar,
   Check,
+  CheckCircle2,
   Clock,
   Copy,
   Edit3,
   ExternalLink,
+  Gift,
   Globe,
   Image as ImageIcon,
   Layers,
@@ -22,14 +24,17 @@ import {
   Unlock,
   Upload,
   Users,
+  Video,
   X,
 } from 'lucide-react';
 import { useToast } from '../../context/ToastContext';
 import {
+  DEFAULT_MERANGIN_FREE_CLASS,
   DEFAULT_PALEMBANG_PROGRAM,
   DEFAULT_PROGRAM,
   INITIAL_FACILITIES,
   INITIAL_PROJECTS,
+  MERANGIN_FREE_CLASS_ID,
   PROGRAM_CATEGORIES,
   PROGRAM_EVENT_TYPES,
   TRAINING_PACKAGE_LIST,
@@ -55,6 +60,7 @@ import {
   deleteFreeClassRegistration,
   deleteProgram,
   saveProgram,
+  seedMeranginFreeClassDraft,
   seedPalembangDraftProgram,
   uploadAdminAsset,
 } from '../../lib/sakitaService';
@@ -85,7 +91,7 @@ interface AdminProgramsProps {
   registrations?: Registration[];
   learningTracks?: LearningTrack[];
   freeRegistrations?: FreeClassRegistration[];
-  onPreviewProgram?: (slug: string) => void;
+  onPreviewProgram?: (slug: string, isFree?: boolean) => void;
 }
 
 type EditorTab = 'info' | 'paket' | 'mentor' | 'materi' | 'fasilitas';
@@ -237,17 +243,23 @@ function cloneProgramAsTemplate(source: Program): Program {
     facilities: [...(source.facilities || [])],
     curriculum: (source.curriculum || []).map((item) => ({ ...item })),
     targetAudience: (source.targetAudience || []).map((item) => ({ ...item })),
-    // Isolate per-city media & private WhatsApp group on clone
+    // Isolate per-city media & private WhatsApp/Zoom links on clone
     bannerUrl: '',
     hotelGallery: [],
     headline: source.headline || '',
     subheadline: source.subheadline || '',
     whatsappGroupUrl: '',
+    freeRedirectUrl: '',
+    freeZoomPrivateUrl: '',
     contactWhatsapp: source.contactWhatsapp || '',
     whatsappMessage: '',
     fridayBreakNote: '',
     seoTitle: '',
     seoDescription: '',
+    freeMarketingNarrative: [...(source.freeMarketingNarrative || [])],
+    freeExampleApps: [...(source.freeExampleApps || [])],
+    freeBonusPoints: [...(source.freeBonusPoints || [])],
+    freeFaqs: (source.freeFaqs || []).map((f) => ({ ...f })),
     promoConfig: { ...DEFAULT_INACTIVE_PROMO_CONFIG },
   };
 }
@@ -270,8 +282,10 @@ export function AdminPrograms({
   const [facilitiesText, setFacilitiesText] = useState('');
   const [saving, setSaving] = useState(false);
   const [uploadingBanner, setUploadingBanner] = useState(false);
+  const [uploadingBonusCover, setUploadingBonusCover] = useState(false);
   const [uploadingHotelPhoto, setUploadingHotelPhoto] = useState(false);
   const [seedingPalembang, setSeedingPalembang] = useState(false);
+  const [seedingMerangin, setSeedingMerangin] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Program | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -283,6 +297,22 @@ export function AdminPrograms({
       ),
     [programs],
   );
+
+  const hasMeranginProgram = useMemo(
+    () =>
+      programs.some(
+        (p) => p.id === MERANGIN_FREE_CLASS_ID || p.slug === DEFAULT_MERANGIN_FREE_CLASS.slug,
+      ),
+    [programs],
+  );
+
+  const freeRegCountByProgram = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const r of freeRegistrations) {
+      map.set(r.programId, (map.get(r.programId) || 0) + 1);
+    }
+    return map;
+  }, [freeRegistrations]);
 
   const regCountByProgram = useMemo(() => {
     const map = new Map<string, number>();
@@ -377,6 +407,20 @@ export function AdminPrograms({
         fridayBreakNote: program.fridayBreakNote || '',
         seoTitle: program.seoTitle || '',
         seoDescription: program.seoDescription || '',
+        theme: program.theme || '',
+        regionLabel: program.regionLabel || '',
+        showQuota: Boolean(program.showQuota),
+        freeMarketingNarrative: [...(program.freeMarketingNarrative || [])],
+        freeSyllabusNote: program.freeSyllabusNote || '',
+        freeExampleApps: [...(program.freeExampleApps || [])],
+        freeBonusTitle: program.freeBonusTitle || '',
+        freeBonusSubtitle: program.freeBonusSubtitle || '',
+        freeBonusPoints: [...(program.freeBonusPoints || [])],
+        freeBonusAuthor: program.freeBonusAuthor || '',
+        freeBonusCoverUrl: program.freeBonusCoverUrl || '',
+        freeBonusNote: program.freeBonusNote || '',
+        freeZoomPrivateUrl: program.freeZoomPrivateUrl || '',
+        freeFaqs: (program.freeFaqs || []).map((f) => ({ ...f })),
         promoConfig: { ...resolvedPromo },
       },
       isNew,
@@ -472,6 +516,20 @@ export function AdminPrograms({
     updateProgramField('hotelGallery', next);
   };
 
+  const handleUploadBonusCover = async (file: File | null) => {
+    if (!file || !editing) return;
+    setUploadingBonusCover(true);
+    try {
+      const url = await uploadAdminAsset(file);
+      updateProgramField('freeBonusCoverUrl', url);
+      toast('success', 'Cover E-book berhasil diunggah', 'Jangan lupa klik Simpan Perubahan.');
+    } catch (err) {
+      toast('error', 'Unggahan cover e-book gagal', err instanceof Error ? err.message : undefined);
+    } finally {
+      setUploadingBonusCover(false);
+    }
+  };
+
   const handleSeedPalembangDraft = async () => {
     if (seedingPalembang) return;
     setSeedingPalembang(true);
@@ -494,6 +552,31 @@ export function AdminPrograms({
       );
     } finally {
       setSeedingPalembang(false);
+    }
+  };
+
+  const handleSeedMeranginDraft = async () => {
+    if (seedingMerangin) return;
+    setSeedingMerangin(true);
+    try {
+      const res = await seedMeranginFreeClassDraft();
+      if (res === 'created') {
+        toast(
+          'success',
+          'Free Zoom Class Merangin (Draft) berhasil disinkronkan ke database',
+          'Tinjau halaman preview di /kelas-gratis/free-zoom-class-merangin-desember-2026, unggah flyer & cover e-book, lalu klik Publikasikan.',
+        );
+      } else {
+        toast('info', 'Free Zoom Class Merangin sudah tersimpan di database.');
+      }
+    } catch (err) {
+      toast(
+        'error',
+        'Gagal menyinkronkan Free Zoom Class Merangin',
+        err instanceof Error ? err.message : undefined,
+      );
+    } finally {
+      setSeedingMerangin(false);
     }
   };
 
@@ -757,8 +840,10 @@ export function AdminPrograms({
       const slugConflict = programs.some((other) => other.id !== p.id && other.slug === rawSlug);
       const finalSlug = slugConflict ? `${rawSlug}-${p.id.slice(-4)}` : rawSlug;
 
-      const effectivePrice =
-        cleanedPackages.length > 0
+      const isFreeEvent = Boolean(p.isFree || p.programType === 'free_zoom_class');
+      const effectivePrice = isFreeEvent
+        ? 0
+        : cleanedPackages.length > 0
           ? Math.max(...cleanedPackages.map((pkg) => pkg.normalPrice ?? pkg.price))
           : Math.max(0, Number(p.price) || 0);
       const safeQuota = Math.max(1, Number(p.quota) || 30);
@@ -770,23 +855,26 @@ export function AdminPrograms({
           price: effectivePrice,
           quota: safeQuota,
           reservationHours: Math.max(1, Number(p.reservationHours) || 48),
-          projectCount: Math.max(1, Number(p.projectCount) || cleanedCurriculum.length || 1),
-          targetRevenue: effectivePrice * safeQuota,
+          projectCount: isFreeEvent
+            ? Math.max(0, Number(p.projectCount) || cleanedCurriculum.length || 0)
+            : Math.max(1, Number(p.projectCount) || cleanedCurriculum.length || 1),
+          targetRevenue: isFreeEvent ? 0 : effectivePrice * safeQuota,
           facilities,
           curriculum: cleanedCurriculum,
-          packages: cleanedPackages,
+          packages: isFreeEvent ? [] : cleanedPackages,
           daySchedules: cleanedSchedules,
-          promoConfig,
+          promoConfig: isFreeEvent ? { ...DEFAULT_INACTIVE_PROMO_CONFIG, enabled: false } : promoConfig,
         },
         editing.isNew,
         programs,
       );
+      const routeBase = isFreeEvent ? '/kelas-gratis' : '/pelatihan';
       toast(
         'success',
-        editing.isNew ? 'Event pelatihan baru berhasil disimpan' : 'Program pelatihan diperbarui',
+        editing.isNew ? 'Program berhasil disimpan' : 'Program diperbarui',
         p.status === 'draft'
-          ? `Disimpan sebagai Draft Preview di /pelatihan/${finalSlug}`
-          : `Halaman publik aktif di /pelatihan/${finalSlug}`,
+          ? `Disimpan sebagai Draft Preview di ${routeBase}/${finalSlug}`
+          : `Halaman publik aktif di ${routeBase}/${finalSlug}`,
       );
       setEditing(null);
     } catch (err) {
@@ -832,6 +920,21 @@ export function AdminPrograms({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {!hasMeranginProgram && (
+            <button
+              type="button"
+              disabled={seedingMerangin}
+              onClick={() => void handleSeedMeranginDraft()}
+              className="inline-flex h-10 items-center gap-2 rounded-lg border border-emerald-300 bg-emerald-50 px-4 text-xs font-semibold text-emerald-900 hover:bg-emerald-100 whitespace-nowrap shrink-0 disabled:opacity-60"
+            >
+              {seedingMerangin ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Video className="h-4 w-4 text-emerald-700" />
+              )}
+              <span>Sinkronkan Free Zoom Merangin (Draft)</span>
+            </button>
+          )}
           {!hasPalembangProgram && (
             <button
               type="button"
@@ -858,6 +961,45 @@ export function AdminPrograms({
         </div>
       </div>
 
+      {/* Merangin Free Zoom Class Draft Sync Notice */}
+      {!hasMeranginProgram && (
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-emerald-200 bg-emerald-50/70 px-5 py-4">
+          <div className="max-w-2xl">
+            <p className="font-mono text-[11px] font-bold uppercase tracking-wider text-emerald-800">
+              FREE ZOOM CLASS · MERANGIN EDITION SIAP DISINKRONKAN
+            </p>
+            <p className="mt-1 text-xs leading-relaxed text-slate-700">
+              Program <strong>MERANGIN SEKOLAH AI KITA (SAKITA) — FREE ZOOM CLASS</strong> (Rabu, 9 Desember 2026 · 20.00 WIB · Khusus Sekolah &amp; Pesantren Kabupaten Merangin · Gratis + Bonus E-book) belum tersimpan di Firestore. Klik simpan dalam status <strong>Draft</strong> tanpa mengganggu pelatihan Jambi dan Palembang.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {onPreviewProgram && (
+              <button
+                type="button"
+                onClick={() => onPreviewProgram(DEFAULT_MERANGIN_FREE_CLASS.slug, true)}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+                <span>Preview Merangin</span>
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={seedingMerangin}
+              onClick={() => void handleSeedMeranginDraft()}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 text-xs font-semibold text-white hover:bg-emerald-700 whitespace-nowrap disabled:opacity-60"
+            >
+              {seedingMerangin ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Video className="h-3.5 w-3.5" />
+              )}
+              <span>Simpan ke Database (Draft)</span>
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Multi-City Palembang Draft Sync Notice */}
       {!hasPalembangProgram && (
         <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-amber-200 bg-amber-50/70 px-5 py-4">
@@ -873,7 +1015,7 @@ export function AdminPrograms({
             {onPreviewProgram && (
               <button
                 type="button"
-                onClick={() => onPreviewProgram(DEFAULT_PALEMBANG_PROGRAM.slug)}
+                onClick={() => onPreviewProgram(DEFAULT_PALEMBANG_PROGRAM.slug, false)}
                 className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap"
               >
                 <ExternalLink className="h-3.5 w-3.5" />
@@ -935,6 +1077,7 @@ export function AdminPrograms({
               { id: 'open', label: 'Dibuka' },
               { id: 'upcoming', label: 'Segera Dibuka' },
               { id: 'closed', label: 'Ditutup' },
+              { id: 'completed', label: 'Selesai' },
               { id: 'archived', label: 'Arsip' },
             ] as const
           ).map((tab) => (
@@ -973,17 +1116,24 @@ export function AdminPrograms({
           </div>
         ) : (
           filteredPrograms.map((p) => {
+            const isFreeEvent = Boolean(p.isFree || p.programType === 'free_zoom_class');
             const remaining = computeRemainingSeats(p.quota, p.confirmedCount, p.reservedCount);
             const moduleCount = p.curriculum?.length || p.projectCount;
-            const sharePath = `/pelatihan/${p.slug || p.id}`;
+            const sharePath = isFreeEvent
+              ? `/kelas-gratis/${p.slug || p.id}`
+              : `/pelatihan/${p.slug || p.id}`;
             const fullEventUrl = `${window.location.origin}${sharePath}`;
             const fullRegisterUrl = `${window.location.origin}/pelatihan/${p.slug || p.id}/daftar`;
-            const startingPrice = getProgramStartingPrice(p, nowMs);
-            const pkgs = getProgramPackages(p);
+            const startingPrice = isFreeEvent ? 0 : getProgramStartingPrice(p, nowMs);
+            const pkgs = isFreeEvent ? [] : getProgramPackages(p);
             const promoState = evaluateProgramPromo(p, nowMs);
             const totalRegsForEvent = regCountByProgram.get(p.id) || 0;
             const activeRegsForEvent = activeRegCountByProgram.get(p.id) || 0;
-            const canDelete = totalRegsForEvent === 0 && p.id !== DEFAULT_PROGRAM.id;
+            const freeFormRegsForEvent = freeRegCountByProgram.get(p.id) || 0;
+            const canDelete =
+              totalRegsForEvent === 0 &&
+              freeFormRegsForEvent === 0 &&
+              p.id !== DEFAULT_PROGRAM.id;
             const assignedMentors =
               p.mentorIds && p.mentorIds.length > 0
                 ? trainers.filter((t) => p.mentorIds?.includes(t.id))
@@ -996,6 +1146,15 @@ export function AdminPrograms({
                     <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
                       <span className="font-mono font-semibold text-indigo-600">{p.id}</span>
                       <span>·</span>
+                      {isFreeEvent && (
+                        <>
+                          <span className="inline-flex items-center gap-1 rounded bg-emerald-100 px-2 py-0.5 font-mono text-[11px] font-bold uppercase text-emerald-800">
+                            <Video className="h-3 w-3" />
+                            <span>FREE ZOOM CLASS</span>
+                          </span>
+                          <span>·</span>
+                        </>
+                      )}
                       {p.status === 'draft' ? (
                         <span className="rounded bg-amber-100 px-2 py-0.5 font-mono text-[11px] font-bold uppercase text-amber-900">
                           DRAFT (PREVIEW)
@@ -1009,7 +1168,9 @@ export function AdminPrograms({
                                 ? 'text-sky-700'
                                 : p.status === 'closed'
                                   ? 'text-amber-700'
-                                  : 'text-slate-500'
+                                  : p.status === 'completed'
+                                    ? 'text-indigo-700'
+                                    : 'text-slate-500'
                           }`}
                         >
                           {getProgramStatusLabel(p.status)}
@@ -1037,13 +1198,13 @@ export function AdminPrograms({
                           <span>{p.eventType}</span>
                         </>
                       )}
-                      {p.isFeatured && (
+                      {p.isFeatured && !isFreeEvent && (
                         <>
                           <span>·</span>
                           <span className="font-semibold text-slate-900">Program Utama</span>
                         </>
                       )}
-                      {promoState.isActive && (
+                      {!isFreeEvent && promoState.isActive && (
                         <span className="inline-flex items-center gap-1 rounded bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900">
                           <Sparkles className="h-3 w-3 text-amber-600" />
                           <span>
@@ -1069,7 +1230,8 @@ export function AdminPrograms({
                       </span>
                       <span className="inline-flex items-center gap-1">
                         <Clock className="h-3.5 w-3.5 text-slate-400" />
-                        {p.durationLabel} · {moduleCount} Materi
+                        {isFreeEvent ? p.freeTimeLabel || p.durationLabel : p.durationLabel} ·{' '}
+                        {moduleCount} Materi
                       </span>
                       <span className="inline-flex items-center gap-1">
                         <Users className="h-3.5 w-3.5 text-slate-400" />
@@ -1080,7 +1242,7 @@ export function AdminPrograms({
                     </div>
 
                     <p className="mt-2 font-mono text-[11px] text-slate-500">
-                      URL Event: <span className="text-slate-800">{sharePath}</span>
+                      URL Halaman: <span className="text-slate-800">{sharePath}</span>
                     </p>
                   </div>
 
@@ -1105,7 +1267,11 @@ export function AdminPrograms({
                     <button
                       type="button"
                       onClick={() =>
-                        void handleCopyUrl(`event-${p.id}`, fullEventUrl, 'Link halaman event disalin')
+                        void handleCopyUrl(
+                          `event-${p.id}`,
+                          fullEventUrl,
+                          isFreeEvent ? 'Link promosi kelas gratis disalin' : 'Link halaman event disalin',
+                        )
                       }
                       className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap"
                     >
@@ -1114,30 +1280,38 @@ export function AdminPrograms({
                       ) : (
                         <Copy className="h-3.5 w-3.5" />
                       )}
-                      <span>{copiedKey === `event-${p.id}` ? 'Tersalin' : 'Salin Link Event'}</span>
+                      <span>
+                        {copiedKey === `event-${p.id}`
+                          ? 'Tersalin'
+                          : isFreeEvent
+                            ? 'Salin Link Promosi'
+                            : 'Salin Link Event'}
+                      </span>
                     </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void handleCopyUrl(`reg-${p.id}`, fullRegisterUrl, 'Link formulir daftar disalin')
-                      }
-                      className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap"
-                    >
-                      {copiedKey === `reg-${p.id}` ? (
-                        <Check className="h-3.5 w-3.5 text-emerald-600" />
-                      ) : (
-                        <Link2 className="h-3.5 w-3.5" />
-                      )}
-                      <span>{copiedKey === `reg-${p.id}` ? 'Tersalin' : 'Link Daftar'}</span>
-                    </button>
+                    {!isFreeEvent && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void handleCopyUrl(`reg-${p.id}`, fullRegisterUrl, 'Link formulir daftar disalin')
+                        }
+                        className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                      >
+                        {copiedKey === `reg-${p.id}` ? (
+                          <Check className="h-3.5 w-3.5 text-emerald-600" />
+                        ) : (
+                          <Link2 className="h-3.5 w-3.5" />
+                        )}
+                        <span>{copiedKey === `reg-${p.id}` ? 'Tersalin' : 'Link Daftar'}</span>
+                      </button>
+                    )}
                     {onPreviewProgram && p.status !== 'archived' && (
                       <button
                         type="button"
-                        onClick={() => onPreviewProgram(p.slug || p.id)}
+                        onClick={() => onPreviewProgram(p.slug || p.id, isFreeEvent)}
                         className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 whitespace-nowrap"
                       >
                         <ExternalLink className="h-3.5 w-3.5" />
-                        <span>{p.status === 'draft' ? 'Preview Draft' : 'Lihat Event'}</span>
+                        <span>{p.status === 'draft' ? 'Preview Draft' : 'Lihat Halaman'}</span>
                       </button>
                     )}
                     {p.status === 'open' ? (
@@ -1157,6 +1331,16 @@ export function AdminPrograms({
                       >
                         <Unlock className="h-3.5 w-3.5" />
                         <span>{p.status === 'draft' ? 'Publikasikan' : 'Buka'}</span>
+                      </button>
+                    )}
+                    {p.status !== 'completed' && p.status !== 'archived' && (
+                      <button
+                        type="button"
+                        onClick={() => handleQuickStatus(p, 'completed')}
+                        className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-indigo-200 bg-white px-3 text-xs font-semibold text-indigo-700 hover:bg-indigo-50 whitespace-nowrap"
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        <span>Selesai</span>
                       </button>
                     )}
                     {p.status !== 'archived' && (
@@ -1182,45 +1366,86 @@ export function AdminPrograms({
                   </div>
                 </div>
 
-                {/* Metrics Strip */}
-                <div className="mt-5 grid grid-cols-2 gap-4 border-t border-slate-100 pt-4 text-xs sm:grid-cols-6">
-                  <div>
-                    <span className="text-slate-500">Biaya Mulai</span>
-                    <p className="mt-0.5 font-mono font-semibold text-slate-900 tabular-nums">
-                      {startingPrice === 0 ? 'Gratis' : formatRupiah(startingPrice)}
-                    </p>
+                {/* Metrics Strip (Strictly separated for Free Zoom Class vs Paid Event) */}
+                {isFreeEvent ? (
+                  <div className="mt-5 grid grid-cols-2 gap-4 border-t border-slate-100 pt-4 text-xs sm:grid-cols-5">
+                    <div>
+                      <span className="text-slate-500">Biaya</span>
+                      <p className="mt-0.5 font-mono font-semibold text-emerald-700">GRATIS (Rp0)</p>
+                    </div>
+                    <div>
+                      <span className="text-slate-500">Metode Daftar</span>
+                      <p className="mt-0.5 font-semibold text-slate-900">
+                        {p.freeRedirectMode === 'whatsapp'
+                          ? 'Grup WhatsApp'
+                          : p.freeRedirectMode === 'form'
+                            ? 'Formulir Internal'
+                            : p.freeRedirectMode === 'confirmation'
+                              ? 'Popup Konfirmasi'
+                              : 'Link Eksternal'}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-slate-500">Pendaftar Form</span>
+                      <p className="mt-0.5 font-mono font-semibold text-slate-900 tabular-nums">
+                        {p.freeRedirectMode === 'whatsapp'
+                          ? 'Via Grup WA'
+                          : `${freeFormRegsForEvent} peserta`}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-slate-500">Bonus E-book</span>
+                      <p className="mt-0.5 font-semibold text-slate-900">
+                        {p.freeBonusTitle?.trim() ? 'Aktif' : 'Tidak ada'}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-slate-500">Tampilan Kuota</span>
+                      <p className="mt-0.5 font-semibold text-slate-900">
+                        {p.showQuota ? `${p.quota} peserta` : 'Disembunyikan'}
+                      </p>
+                    </div>
                   </div>
-                  <div>
-                    <span className="text-slate-500">Pilihan Paket</span>
-                    <p className="mt-0.5 font-mono font-semibold text-slate-900 tabular-nums">
-                      {pkgs.length} paket
-                    </p>
+                ) : (
+                  <div className="mt-5 grid grid-cols-2 gap-4 border-t border-slate-100 pt-4 text-xs sm:grid-cols-6">
+                    <div>
+                      <span className="text-slate-500">Biaya Mulai</span>
+                      <p className="mt-0.5 font-mono font-semibold text-slate-900 tabular-nums">
+                        {startingPrice === 0 ? 'Gratis' : formatRupiah(startingPrice)}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-slate-500">Pilihan Paket</span>
+                      <p className="mt-0.5 font-mono font-semibold text-slate-900 tabular-nums">
+                        {pkgs.length} paket
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-slate-500">Kuota Total</span>
+                      <p className="mt-0.5 font-mono font-semibold text-slate-900 tabular-nums">
+                        {p.quota} kursi
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-slate-500">Pendaftar Aktif</span>
+                      <p className="mt-0.5 font-mono font-semibold text-slate-900 tabular-nums">
+                        {activeRegsForEvent} peserta
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-slate-500">Lunas / Reservasi</span>
+                      <p className="mt-0.5 font-mono font-semibold text-slate-900 tabular-nums">
+                        {p.confirmedCount} / {p.reservedCount}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-slate-500">Sisa Kuota</span>
+                      <p className="mt-0.5 font-mono font-semibold text-emerald-700 tabular-nums">
+                        {remaining} kursi
+                      </p>
+                    </div>
                   </div>
-                  <div>
-                    <span className="text-slate-500">Kuota Total</span>
-                    <p className="mt-0.5 font-mono font-semibold text-slate-900 tabular-nums">
-                      {p.quota} kursi
-                    </p>
-                  </div>
-                  <div>
-                    <span className="text-slate-500">Pendaftar Aktif</span>
-                    <p className="mt-0.5 font-mono font-semibold text-slate-900 tabular-nums">
-                      {activeRegsForEvent} peserta
-                    </p>
-                  </div>
-                  <div>
-                    <span className="text-slate-500">Lunas / Reservasi</span>
-                    <p className="mt-0.5 font-mono font-semibold text-slate-900 tabular-nums">
-                      {p.confirmedCount} / {p.reservedCount}
-                    </p>
-                  </div>
-                  <div>
-                    <span className="text-slate-500">Sisa Kuota</span>
-                    <p className="mt-0.5 font-mono font-semibold text-emerald-700 tabular-nums">
-                      {remaining} kursi
-                    </p>
-                  </div>
-                </div>
+                )}
               </div>
             );
           })
@@ -1559,6 +1784,7 @@ export function AdminPrograms({
                       <option value="open">Pendaftaran Dibuka (Publik)</option>
                       <option value="upcoming">Segera Dibuka (Publik)</option>
                       <option value="closed">Pendaftaran Ditutup</option>
+                      <option value="completed">Selesai</option>
                       <option value="archived">Diarsipkan (Sembunyikan)</option>
                     </select>
                   </div>
@@ -1773,95 +1999,395 @@ export function AdminPrograms({
                   editing.program.isFree || editing.program.programType === 'free_zoom_class',
                 );
                 if (isFreeProgram) {
+                  const faqsList = editing.program.freeFaqs || [];
                   return (
-                    <div className="space-y-4 rounded-xl border border-emerald-200 bg-emerald-50/40 p-5">
-                      <div>
-                        <p className="font-mono text-[11px] font-bold uppercase tracking-wider text-emerald-800">
-                          PENGATURAN KELAS GRATIS (FREE ZOOM CLASS)
-                        </p>
-                        <p className="mt-1 text-xs text-slate-600">
-                          Program ini berstatus <strong>GRATIS</strong> dan akan tampil di halaman{' '}
-                          <code>/kelas-gratis</code> tanpa proses pembayaran, harga, maupun promo.
-                          Link Zoom pribadi tidak ditampilkan di halaman publik.
-                        </p>
-                      </div>
+                    <div className="space-y-6">
+                      {/* 1. Pengaturan Umum Free Zoom Class */}
+                      <div className="space-y-4 rounded-xl border border-emerald-200 bg-emerald-50/40 p-5">
+                        <div>
+                          <p className="font-mono text-[11px] font-bold uppercase tracking-wider text-emerald-800">
+                            PENGATURAN KELAS GRATIS (FREE ZOOM CLASS)
+                          </p>
+                          <p className="mt-1 text-xs text-slate-600">
+                            Program ini berstatus <strong>GRATIS (Rp0)</strong> dan tampil di{' '}
+                            <code>/kelas-gratis/{editing.program.slug}</code> tanpa harga, invoice,
+                            rekening bank, maupun countdown promo.
+                          </p>
+                        </div>
 
-                      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                          <div>
+                            <label className="block text-xs font-semibold text-slate-700">
+                              Tema Kelas
+                            </label>
+                            <input
+                              type="text"
+                              value={editing.program.theme || ''}
+                              onChange={(e) => updateProgramField('theme', e.target.value)}
+                              placeholder="Saatnya Sekolah dan Pesantren Mandiri dalam Teknologi!"
+                              className="mt-1 h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-xs font-semibold text-slate-700">
+                              Label Wilayah / Khusus (Opsional)
+                            </label>
+                            <input
+                              type="text"
+                              value={editing.program.regionLabel || ''}
+                              onChange={(e) => updateProgramField('regionLabel', e.target.value)}
+                              placeholder="KHUSUS KABUPATEN MERANGIN"
+                              className="mt-1 h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                          <div>
+                            <label className="block text-xs font-semibold text-slate-700">
+                              Waktu Sesi (contoh: 20.00 WIB)
+                            </label>
+                            <input
+                              type="text"
+                              value={editing.program.freeTimeLabel || ''}
+                              onChange={(e) => updateProgramField('freeTimeLabel', e.target.value)}
+                              placeholder="20.00 WIB"
+                              className="mt-1 h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-xs font-semibold text-slate-700">
+                              Target Peserta Ringkas
+                            </label>
+                            <input
+                              type="text"
+                              value={editing.program.freeTargetAudience || ''}
+                              onChange={(e) =>
+                                updateProgramField('freeTargetAudience', e.target.value)
+                              }
+                              placeholder="Khusus sekolah dan pesantren di Kabupaten Merangin"
+                              className="mt-1 h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                          <div>
+                            <label className="block text-xs font-semibold text-slate-700">
+                              Metode Pendaftaran Tombol &ldquo;Daftar Gratis&rdquo;
+                            </label>
+                            <select
+                              value={editing.program.freeRedirectMode || 'whatsapp'}
+                              onChange={(e) =>
+                                updateProgramField(
+                                  'freeRedirectMode',
+                                  e.target.value as FreeRedirectMode,
+                                )
+                              }
+                              className="mt-1 h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
+                            >
+                              <option value="whatsapp">Arahkan Langsung ke Grup WhatsApp Resmi</option>
+                              <option value="form">Form Pendaftaran Ringan SAKITA (Tersimpan di Admin)</option>
+                              <option value="confirmation">Popup Konfirmasi Akses</option>
+                              <option value="external">Link Pendaftaran Eksternal</option>
+                            </select>
+                          </div>
+
+                          <div>
+                            <label className="block text-xs font-semibold text-slate-700">
+                              Link Grup WhatsApp / Tujuan Daftar (Aktif Publik)
+                            </label>
+                            <input
+                              type="url"
+                              value={editing.program.freeRedirectUrl || ''}
+                              onChange={(e) => {
+                                updateProgramField('freeRedirectUrl', e.target.value);
+                                if (e.target.value.includes('chat.whatsapp.com')) {
+                                  updateProgramField('whatsappGroupUrl', e.target.value);
+                                }
+                              }}
+                              placeholder="https://chat.whatsapp.com/..."
+                              className="mt-1 h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-xs"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                          <div>
+                            <label className="block text-xs font-semibold text-slate-700">
+                              Link Zoom Meeting Privat (Hanya Tersimpan di Admin — Tidak Tampil Publik)
+                            </label>
+                            <input
+                              type="url"
+                              value={editing.program.freeZoomPrivateUrl || ''}
+                              onChange={(e) => updateProgramField('freeZoomPrivateUrl', e.target.value)}
+                              placeholder="https://us02web.zoom.us/j/... (opsional)"
+                              className="mt-1 h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-xs"
+                            />
+                          </div>
+
+                          <div className="flex items-end pb-1">
+                            <label className="flex w-full items-center gap-2.5 rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-xs font-semibold text-slate-800">
+                              <input
+                                type="checkbox"
+                                checked={Boolean(editing.program.showQuota)}
+                                onChange={(e) => updateProgramField('showQuota', e.target.checked)}
+                                className="h-4 w-4 rounded accent-slate-900"
+                              />
+                              <span>Tampilkan Batas Kuota di Halaman Publik</span>
+                            </label>
+                          </div>
+                        </div>
+
                         <div>
                           <label className="block text-xs font-semibold text-slate-700">
-                            Waktu Sesi (contoh: 19.30 – 21.00 WIB)
+                            Instruksi Pendaftaran &amp; Grup WhatsApp
+                          </label>
+                          <textarea
+                            rows={2}
+                            value={editing.program.freeAccessNote || ''}
+                            onChange={(e) => updateProgramField('freeAccessNote', e.target.value)}
+                            placeholder="Silakan bergabung ke grup WhatsApp resmi peserta. Link Zoom Meeting dan informasi pelaksanaan akan dibagikan melalui grup tersebut."
+                            className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-3 text-xs"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700">
+                            Catatan Penjelasan Materi (Disclaimer Kelas Pengenalan vs Bootcamp)
+                          </label>
+                          <textarea
+                            rows={2}
+                            value={editing.program.freeSyllabusNote || ''}
+                            onChange={(e) => updateProgramField('freeSyllabusNote', e.target.value)}
+                            placeholder="Catatan: Free Zoom Class ini merupakan kelas pengenalan dan demonstrasi..."
+                            className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-3 text-xs"
+                          />
+                        </div>
+                      </div>
+
+                      {/* 2. Bonus E-book Gratis & Cover */}
+                      <div className="space-y-4 rounded-xl border border-amber-200 bg-amber-50/40 p-5">
+                        <div className="flex items-center gap-2">
+                          <Gift className="h-4 w-4 text-amber-700" />
+                          <p className="font-mono text-[11px] font-bold uppercase tracking-wider text-amber-900">
+                            BONUS EKSKLUSIF PESERTA (E-BOOK GRATIS)
+                          </p>
+                        </div>
+
+                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                          <div>
+                            <label className="block text-xs font-semibold text-slate-700">
+                              Judul E-book
+                            </label>
+                            <input
+                              type="text"
+                              value={editing.program.freeBonusTitle || ''}
+                              onChange={(e) => updateProgramField('freeBonusTitle', e.target.value)}
+                              placeholder="BIKIN APLIKASI DALAM HITUNGAN MENIT"
+                              className="mt-1 h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-xs font-semibold text-slate-700">
+                              Subjudul E-book
+                            </label>
+                            <input
+                              type="text"
+                              value={editing.program.freeBonusSubtitle || ''}
+                              onChange={(e) => updateProgramField('freeBonusSubtitle', e.target.value)}
+                              placeholder="E-book Panduan Praktis untuk Pemula."
+                              className="mt-1 h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
+                            />
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700">
+                            Penulis E-book
                           </label>
                           <input
                             type="text"
-                            value={editing.program.freeTimeLabel || ''}
-                            onChange={(e) => updateProgramField('freeTimeLabel', e.target.value)}
-                            placeholder="19.30 – 21.00 WIB (Via Zoom)"
-                            className="mt-1 h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-xs font-semibold text-slate-700">
-                            Target Peserta (Opsional)
-                          </label>
-                          <input
-                            type="text"
-                            value={editing.program.freeTargetAudience || ''}
-                            onChange={(e) =>
-                              updateProgramField('freeTargetAudience', e.target.value)
-                            }
-                            placeholder="Pemula, Guru, UMKM, Mahasiswa & Umum"
-                            className="mt-1 h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
-                          />
-                        </div>
-                      </div>
-
-                      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                        <div>
-                          <label className="block text-xs font-semibold text-slate-700">
-                            Mode Pendaftaran Tombol &ldquo;Daftar Gratis&rdquo;
-                          </label>
-                          <select
-                            value={editing.program.freeRedirectMode || 'form'}
-                            onChange={(e) =>
-                              updateProgramField(
-                                'freeRedirectMode',
-                                e.target.value as FreeRedirectMode,
-                              )
-                            }
-                            className="mt-1 h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
-                          >
-                            <option value="form">Form Pendaftaran Ringan SAKITA (Tersimpan di Admin)</option>
-                            <option value="whatsapp">Arahkan ke WhatsApp / Grup WhatsApp</option>
-                            <option value="confirmation">Halaman / Popup Konfirmasi Akses</option>
-                            <option value="external">Link Pendaftaran Eksternal</option>
-                          </select>
-                        </div>
-
-                        <div>
-                          <label className="block text-xs font-semibold text-slate-700">
-                            Link Tujuan (Grup WA / Form Eksternal — Opsional)
-                          </label>
-                          <input
-                            type="url"
-                            value={editing.program.freeRedirectUrl || ''}
-                            onChange={(e) => updateProgramField('freeRedirectUrl', e.target.value)}
-                            placeholder="https://chat.whatsapp.com/... atau https://..."
+                            value={editing.program.freeBonusAuthor || ''}
+                            onChange={(e) => updateProgramField('freeBonusAuthor', e.target.value)}
+                            placeholder="Ahmad Mahbubi AN, S.H., M.Pd. — Praktisi AI dan Founder SEKOLAH AI KITA"
                             className="mt-1 h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-xs"
                           />
                         </div>
+
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700">
+                            Isi Pembahasan E-book (1 poin per baris)
+                          </label>
+                          <textarea
+                            rows={4}
+                            value={(editing.program.freeBonusPoints || []).join('\n')}
+                            onChange={(e) =>
+                              updateProgramField(
+                                'freeBonusPoints',
+                                e.target.value.split('\n'),
+                              )
+                            }
+                            placeholder={'Panduan membuat aplikasi dari nol.\nTeknik menyusun prompt yang efektif.'}
+                            className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-3 text-xs"
+                          />
+                        </div>
+
+                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                          <div>
+                            <label className="block text-xs font-semibold text-slate-700">
+                              Catatan Bonus E-book (Bukan Link Unduhan Publik)
+                            </label>
+                            <input
+                              type="text"
+                              value={editing.program.freeBonusNote || ''}
+                              onChange={(e) => updateProgramField('freeBonusNote', e.target.value)}
+                              placeholder="Daftar dan ikuti Free Zoom Class untuk mendapatkan bonus e-book gratis."
+                              className="mt-1 h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-xs"
+                            />
+                          </div>
+
+                          <div>
+                            <label className="block text-xs font-semibold text-slate-700">
+                              Cover E-book Asli (Unggah Gambar)
+                            </label>
+                            <div className="mt-1 flex items-center gap-2">
+                              <input
+                                type="text"
+                                value={editing.program.freeBonusCoverUrl || ''}
+                                onChange={(e) =>
+                                  updateProgramField('freeBonusCoverUrl', e.target.value)
+                                }
+                                placeholder="/assets/... atau klik Unggah"
+                                className="h-10 flex-1 rounded-lg border border-slate-300 bg-white px-3 text-xs"
+                              />
+                              <label className="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50">
+                                {uploadingBonusCover ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                ) : (
+                                  <Upload className="h-3.5 w-3.5" />
+                                )}
+                                <span>Unggah</span>
+                                <input
+                                  type="file"
+                                  accept="image/*"
+                                  className="hidden"
+                                  onChange={(e) =>
+                                    void handleUploadBonusCover(e.target.files?.[0] || null)
+                                  }
+                                />
+                              </label>
+                            </div>
+                          </div>
+                        </div>
                       </div>
 
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-700">
-                          Pesan Konfirmasi &amp; Catatan Akses Setelah Daftar
-                        </label>
-                        <textarea
-                          rows={3}
-                          value={editing.program.freeAccessNote || ''}
-                          onChange={(e) => updateProgramField('freeAccessNote', e.target.value)}
-                          placeholder="Contoh: Silakan bergabung ke Grup WhatsApp peserta untuk menerima tautan Zoom 1 jam sebelum sesi dimulai."
-                          className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-3 text-xs"
-                        />
+                      {/* 3. Narasi Pemasaran & Contoh Aplikasi */}
+                      <div className="space-y-4 rounded-xl border border-slate-200 bg-slate-50/70 p-5">
+                        <p className="font-mono text-[11px] font-bold uppercase tracking-wider text-slate-800">
+                          NARASI PEMASARAN, CONTOH APLIKASI &amp; FAQ
+                        </p>
+
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700">
+                            Narasi Pemasaran Halaman Detail (1 paragraf per baris)
+                          </label>
+                          <textarea
+                            rows={5}
+                            value={(editing.program.freeMarketingNarrative || []).join('\n')}
+                            onChange={(e) =>
+                              updateProgramField(
+                                'freeMarketingNarrative',
+                                e.target.value.split('\n'),
+                              )
+                            }
+                            className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-3 text-xs"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700">
+                            Contoh Aplikasi Pendidikan (1 item per baris, maks. 20)
+                          </label>
+                          <textarea
+                            rows={4}
+                            value={(editing.program.freeExampleApps || []).join('\n')}
+                            onChange={(e) =>
+                              updateProgramField(
+                                'freeExampleApps',
+                                e.target.value.split('\n'),
+                              )
+                            }
+                            className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-3 text-xs"
+                          />
+                        </div>
+
+                        <div className="space-y-3 border-t border-slate-200 pt-4">
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-semibold text-slate-700">
+                              FAQ Free Zoom Class ({faqsList.length})
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateProgramField('freeFaqs', [
+                                  ...faqsList,
+                                  { question: '', answer: '' },
+                                ])
+                              }
+                              className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                            >
+                              <Plus className="h-3.5 w-3.5" />
+                              <span>Tambah FAQ</span>
+                            </button>
+                          </div>
+
+                          {faqsList.map((faq, idx) => (
+                            <div
+                              key={idx}
+                              className="space-y-2 rounded-lg border border-slate-200 bg-white p-3"
+                            >
+                              <div className="flex items-center gap-2">
+                                <input
+                                  type="text"
+                                  value={faq.question}
+                                  onChange={(e) => {
+                                    const next = faqsList.map((f, i) =>
+                                      i === idx ? { ...f, question: e.target.value } : f,
+                                    );
+                                    updateProgramField('freeFaqs', next);
+                                  }}
+                                  placeholder={`Pertanyaan #${idx + 1}`}
+                                  className="h-9 flex-1 rounded-lg border border-slate-300 px-3 text-xs font-semibold"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    updateProgramField(
+                                      'freeFaqs',
+                                      faqsList.filter((_, i) => i !== idx),
+                                    )
+                                  }
+                                  className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                              <textarea
+                                rows={2}
+                                value={faq.answer}
+                                onChange={(e) => {
+                                  const next = faqsList.map((f, i) =>
+                                    i === idx ? { ...f, answer: e.target.value } : f,
+                                  );
+                                  updateProgramField('freeFaqs', next);
+                                }}
+                                placeholder="Jawaban singkat dan jelas..."
+                                className="w-full rounded-lg border border-slate-300 p-2.5 text-xs"
+                              />
+                            </div>
+                          ))}
+                        </div>
                       </div>
                     </div>
                   );

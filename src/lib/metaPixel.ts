@@ -477,3 +477,36 @@ export function trackMetaViewDemoApp(payload: MetaViewDemoAppPayload): boolean {
     return false;
   }
 }
+
+export interface MetaFreeClassWhatsappPayload {
+  programId: string;
+  programName: string;
+  source?: string;
+}
+
+/**
+ * Fires Meta Pixel custom event "FreeClassWhatsAppClick" when a visitor clicks
+ * a Free Zoom Class WhatsApp group button. Respects privacy consent, sends zero PII,
+ * and NEVER fires "Lead" so paid registration conversion tracking stays accurate.
+ */
+export function trackMetaFreeClassWhatsappClick(payload: MetaFreeClassWhatsappPayload): boolean {
+  try {
+    const cleanName = (payload.programName || '').trim();
+    if (!cleanName) return false;
+    if (!ensurePixelReady()) return false;
+
+    window.fbq!(
+      'trackCustom',
+      'FreeClassWhatsAppClick',
+      {
+        program_id: (payload.programId || '').trim(),
+        program_name: cleanName,
+        source: (payload.source || 'free_zoom_class').trim(),
+      },
+      { eventID: makeEventId('fcwa') },
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}

@@ -88,6 +88,9 @@ service cloud.firestore {
           'programType', 'isFree', 'learningTrackId', 'freeRedirectMode',
           'freeRedirectUrl', 'freeTimeLabel', 'freeTargetAudience', 'freeAccessNote',
           'city', 'hotelGallery', 'contactWhatsapp', 'whatsappMessage', 'fridayBreakNote',
+          'theme', 'regionLabel', 'showQuota', 'freeMarketingNarrative', 'freeSyllabusNote',
+          'freeExampleApps', 'freeBonusTitle', 'freeBonusSubtitle', 'freeBonusPoints',
+          'freeBonusAuthor', 'freeBonusCoverUrl', 'freeBonusNote', 'freeZoomPrivateUrl', 'freeFaqs',
           'createdAt', 'updatedAt'
         ])
         && isValidId(data.id)
@@ -109,7 +112,7 @@ service cloud.firestore {
         && data.reservationHours is number && data.reservationHours >= 1 && data.reservationHours <= 720
         && data.projectCount is number && data.projectCount >= 0 && data.projectCount <= 100
         && data.targetRevenue is number && data.targetRevenue >= 0
-        && data.status in ['open', 'upcoming', 'closed', 'archived', 'draft']
+        && data.status in ['open', 'upcoming', 'closed', 'completed', 'archived', 'draft']
         && data.isFeatured is bool
         && data.facilities is list && data.facilities.size() <= 30
         && (data.facilities.size() == 0 || data.facilities[0] is string)
@@ -142,6 +145,20 @@ service cloud.firestore {
         && (!('contactWhatsapp' in data) || isValidString(data.contactWhatsapp, 0, 30))
         && (!('whatsappMessage' in data) || isValidString(data.whatsappMessage, 0, 600))
         && (!('fridayBreakNote' in data) || isValidString(data.fridayBreakNote, 0, 400))
+        && (!('theme' in data) || isValidString(data.theme, 0, 240))
+        && (!('regionLabel' in data) || isValidString(data.regionLabel, 0, 120))
+        && (!('showQuota' in data) || data.showQuota is bool)
+        && (!('freeMarketingNarrative' in data) || (data.freeMarketingNarrative is list && data.freeMarketingNarrative.size() <= 15 && (data.freeMarketingNarrative.size() == 0 || data.freeMarketingNarrative[0] is string)))
+        && (!('freeSyllabusNote' in data) || isValidString(data.freeSyllabusNote, 0, 500))
+        && (!('freeExampleApps' in data) || (data.freeExampleApps is list && data.freeExampleApps.size() <= 20 && (data.freeExampleApps.size() == 0 || data.freeExampleApps[0] is string)))
+        && (!('freeBonusTitle' in data) || isValidString(data.freeBonusTitle, 0, 200))
+        && (!('freeBonusSubtitle' in data) || isValidString(data.freeBonusSubtitle, 0, 240))
+        && (!('freeBonusPoints' in data) || (data.freeBonusPoints is list && data.freeBonusPoints.size() <= 15 && (data.freeBonusPoints.size() == 0 || data.freeBonusPoints[0] is string)))
+        && (!('freeBonusAuthor' in data) || isValidString(data.freeBonusAuthor, 0, 200))
+        && (!('freeBonusCoverUrl' in data) || isValidString(data.freeBonusCoverUrl, 0, 500))
+        && (!('freeBonusNote' in data) || isValidString(data.freeBonusNote, 0, 400))
+        && (!('freeZoomPrivateUrl' in data) || (isValidString(data.freeZoomPrivateUrl, 0, 500) && (data.freeZoomPrivateUrl == '' || data.freeZoomPrivateUrl.matches('^https?://.+'))))
+        && (!('freeFaqs' in data) || (data.freeFaqs is list && data.freeFaqs.size() <= 20 && (data.freeFaqs.size() == 0 || data.freeFaqs[0] is map)))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -696,7 +713,7 @@ service cloud.firestore {
     // 2. Programs (Public read for open/featured catalog, Admin full control, Atomic public sequence/seat hold)
     match /programs/{programId} {
       allow get: if isValidId(programId);
-      allow list: if isAdmin() || resource.data.status in ['open', 'upcoming', 'closed', 'archived'];
+      allow list: if isAdmin() || resource.data.status in ['open', 'upcoming', 'closed', 'completed', 'archived'];
       allow create: if isValidId(programId)
         && isAdmin()
         && isValidProgram(incoming())

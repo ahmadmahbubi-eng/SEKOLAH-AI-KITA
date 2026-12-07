@@ -14,6 +14,9 @@ const ProgramsCatalogPage = lazy(() =>
 const FreeClassPage = lazy(() =>
   import('./pages/FreeClassPage').then((m) => ({ default: m.FreeClassPage })),
 );
+const FreeClassDetailPage = lazy(() =>
+  import('./pages/FreeClassDetailPage').then((m) => ({ default: m.FreeClassDetailPage })),
+);
 const GalleryPage = lazy(() =>
   import('./pages/GalleryPage').then((m) => ({ default: m.GalleryPage })),
 );
@@ -110,6 +113,22 @@ function AppRouter() {
   }
 
   if (pathname === '/kelas-gratis') {
+    return (
+      <Suspense fallback={<PageLoader />}>
+        <FreeClassPage navigate={navigate} />
+      </Suspense>
+    );
+  }
+
+  if (pathname.startsWith('/kelas-gratis/')) {
+    const slug = decodeURIComponent(pathname.slice('/kelas-gratis/'.length)).replace(/\/+$/, '');
+    if (slug) {
+      return (
+        <Suspense fallback={<PageLoader />}>
+          <FreeClassDetailPage slug={slug} navigate={navigate} />
+        </Suspense>
+      );
+    }
     return (
       <Suspense fallback={<PageLoader />}>
         <FreeClassPage navigate={navigate} />
