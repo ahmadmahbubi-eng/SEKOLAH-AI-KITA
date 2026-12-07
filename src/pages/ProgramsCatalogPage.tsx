@@ -11,6 +11,7 @@ import { ResolvedAssetImage } from '../components/ResolvedAssetImage';
 import { SiteFooter } from '../components/layout/SiteFooter';
 import { SiteHeader } from '../components/layout/SiteHeader';
 import {
+  DEFAULT_PALEMBANG_PROGRAM,
   DEFAULT_PROGRAM,
   DEFAULT_TRAINERS,
   DEFAULT_WEBSITE_SETTINGS,
@@ -26,10 +27,13 @@ import {
 } from '../lib/institutionalDefaults';
 import {
   formatIndoDateShort,
+  PALEMBANG_PROGRAM_ID,
+  PALEMBANG_PROGRAM_SLUG,
   resolveProgramPackagePricings,
 } from '../lib/pricing';
 import {
   fetchInstitutionProfile,
+  fetchProgramBySlugOrId,
   fetchPublicLearningTracks,
   fetchPublicPrograms,
   fetchPublicTrainers,
@@ -61,7 +65,7 @@ export function ProgramsCatalogPage({
 }: ProgramsCatalogPageProps) {
   const [settings, setSettings] = useState<WebsiteSettings>(DEFAULT_WEBSITE_SETTINGS);
   const [profile, setProfile] = useState<InstitutionProfile>(DEFAULT_INSTITUTION_PROFILE);
-  const [programs, setPrograms] = useState<Program[]>([DEFAULT_PROGRAM]);
+  const [programs, setPrograms] = useState<Program[]>([DEFAULT_PROGRAM, DEFAULT_PALEMBANG_PROGRAM]);
   const [tracks, setTracks] = useState<LearningTrack[]>(DEFAULT_LEARNING_TRACKS);
   const [trainers, setTrainers] = useState<TrainerProfile[]>(DEFAULT_TRAINERS);
   const [formatFilter, setFormatFilter] = useState<'all' | 'online' | 'offline'>('all');
@@ -79,15 +83,36 @@ export function ProgramsCatalogPage({
       const [webSettings, dbProfile, dbPrograms, dbTracks, dbTrainers] = await Promise.all([
         fetchWebsiteSettings().catch(() => DEFAULT_WEBSITE_SETTINGS),
         fetchInstitutionProfile().catch(() => DEFAULT_INSTITUTION_PROFILE),
-        fetchPublicPrograms().catch(() => [DEFAULT_PROGRAM]),
+        fetchPublicPrograms().catch(() => [DEFAULT_PROGRAM, DEFAULT_PALEMBANG_PROGRAM]),
         fetchPublicLearningTracks().catch(() => DEFAULT_LEARNING_TRACKS),
         fetchPublicTrainers().catch(() => DEFAULT_TRAINERS),
       ]);
       if (!active) return;
       setSettings(webSettings);
       setProfile(dbProfile);
-      const paidOnly = dbPrograms
-        .filter((p) => p.status !== 'archived' && !p.isFree && p.programType !== 'free_zoom_class')
+      const previewParam = new URLSearchParams(window.location.search).get('preview');
+      const wantsDraftPreview =
+        previewParam === 'palembang' || previewParam === 'all' || previewParam === 'draft';
+      let combined = [...dbPrograms];
+      if (wantsDraftPreview) {
+        const hasPalembang = combined.some(
+          (p) => p.id === PALEMBANG_PROGRAM_ID || p.slug === PALEMBANG_PROGRAM_SLUG,
+        );
+        if (!hasPalembang) {
+          const pal = await fetchProgramBySlugOrId(PALEMBANG_PROGRAM_ID).catch(
+            () => DEFAULT_PALEMBANG_PROGRAM,
+          );
+          if (pal) combined = [...combined, pal];
+        }
+      }
+      const paidOnly = combined
+        .filter(
+          (p) =>
+            p.status !== 'archived' &&
+            (p.status !== 'draft' || wantsDraftPreview) &&
+            !p.isFree &&
+            p.programType !== 'free_zoom_class',
+        )
         .sort((a, b) => {
           if (a.isFeatured !== b.isFeatured) return a.isFeatured ? -1 : 1;
           if (a.status !== b.status) return a.status === 'open' ? -1 : 1;
@@ -168,14 +193,14 @@ export function ProgramsCatalogPage({
         <section className="border-b border-slate-800/80 bg-[#0B192E] py-14 sm:py-16">
           <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
             <p className="font-mono text-xs font-semibold uppercase tracking-[0.2em] text-[#D4B77C]">
-              PROGRAM PELATIHAN SAKITA
+              PROGRAM PELATIHAN SAKITA · MULTI-CITY TRAINING
             </p>
             <h1 className="mt-2 max-w-3xl font-display text-3xl font-bold tracking-tight text-[#FFFFFF] sm:text-4xl [text-wrap:balance]">
-              Program &amp; Jadwal Pelatihan AI Profesional.
+              Pilih Kota Pelatihanmu.
             </h1>
             <p className="mt-3 max-w-2xl text-sm leading-relaxed text-[#CBD5E1] sm:text-base">
-              Pilih kelas dan bootcamp intensif sesuai bidang keahlian yang ingin dikuasai. Setiap
-              program memiliki halaman detail, kurikulum, mentor, kuota, dan jadwal tersendiri.
+              Satu Kualitas Pembelajaran, Berbagai Pilihan Lokasi. Setiap program memiliki halaman
+              detail, jadwal, mentor, kuota, dan promo tersendiri.
             </p>
 
             {/* Filters */}
@@ -267,21 +292,36 @@ export function ProgramsCatalogPage({
                     prog.confirmedCount,
                     prog.reservedCount,
                   );
-                  const isClosed = prog.status === 'closed' || prog.status === 'archived';
+                  const isDraft = prog.status === 'draft';
+                  const isClosed = prog.status === 'closed' || prog.status === 'archived' || isDraft;
                   const isUpcoming = prog.status === 'upcoming';
                   const slug = encodeURIComponent(prog.slug || prog.id);
-                  const bannerSrc = prog.bannerUrl?.trim() || settings.bannerUrl;
+                  const hotelCoverSrc =
+                    prog.hotelGallery?.[0]?.url?.trim() ||
+                    (prog.id === DEFAULT_PROGRAM.id
+                      ? settings.hotelGallery?.[0]?.url?.trim() || ''
+                      : '');
+                  const bannerSrc =
+                    prog.bannerUrl?.trim() ||
+                    (prog.id === DEFAULT_PROGRAM.id ? settings.bannerUrl : '');
+                  const cityShort = (prog.city || '').split(',')[0].trim();
 
                   return (
                     <article
                       key={prog.id}
                       className="flex flex-col overflow-hidden rounded-2xl border border-slate-800 bg-[#0B192E] transition-colors hover:border-[#D4B77C]/45"
                     >
-                      <div className="relative aspect-[16/9] w-full overflow-hidden border-b border-slate-800 bg-[#081324]">
+                      <div className="relative aspect-[16/9] w-full overflow-hidden border-b border-slate-800 bg-[#061022]">
                         {bannerSrc ? (
                           <ResolvedAssetImage
                             src={bannerSrc}
                             alt={prog.name}
+                            className="h-full w-full object-contain"
+                          />
+                        ) : hotelCoverSrc ? (
+                          <ResolvedAssetImage
+                            src={hotelCoverSrc}
+                            alt={prog.location || prog.name}
                             className="h-full w-full object-cover"
                           />
                         ) : (
@@ -373,7 +413,7 @@ export function ProgramsCatalogPage({
                             onClick={() => navigate(`/pelatihan/${slug}`)}
                             className="inline-flex h-10 items-center justify-center rounded-lg border border-slate-700 bg-[#081324] px-3 text-xs font-semibold text-[#F8FAFC] transition-colors hover:border-[#D4B77C] hover:text-[#D4B77C]"
                           >
-                            Lihat Detail
+                            {cityShort ? `Lihat ${cityShort}` : 'Lihat Detail'}
                           </button>
                           <button
                             type="button"
@@ -382,7 +422,7 @@ export function ProgramsCatalogPage({
                             className="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg bg-[#D4B77C] px-3 text-xs font-bold text-[#0B192E] transition-colors hover:bg-[#E2C994] disabled:cursor-not-allowed disabled:opacity-50"
                           >
                             <span>
-                              {isClosed ? 'Ditutup' : isUpcoming ? 'Segera' : 'Daftar'}
+                              {isDraft ? 'Draft' : isClosed ? 'Ditutup' : isUpcoming ? 'Segera' : 'Daftar'}
                             </span>
                             {!isClosed && !isUpcoming && <ArrowRight className="h-3.5 w-3.5" />}
                           </button>

@@ -15,7 +15,7 @@ export type RegistrationStatus =
   | 'cancelled'
   | 'expired';
 
-export type ProgramStatus = 'open' | 'upcoming' | 'closed' | 'archived';
+export type ProgramStatus = 'open' | 'upcoming' | 'closed' | 'archived' | 'draft';
 
 export type ProgramFormat = 'offline' | 'online' | 'hybrid';
 
@@ -297,6 +297,11 @@ export interface Program {
   freeRedirectUrl?: string;
   freeTimeLabel?: string;
   freeTargetAudience?: string;
+  city?: string;
+  hotelGallery?: HotelPhotoItem[];
+  contactWhatsapp?: string;
+  whatsappMessage?: string;
+  fridayBreakNote?: string;
   freeAccessNote?: string;
   createdAt?: Timestamp | unknown;
   updatedAt?: Timestamp | unknown;

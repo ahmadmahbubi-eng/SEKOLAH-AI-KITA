@@ -87,6 +87,7 @@ service cloud.firestore {
           'daySchedules', 'whatsappGroupUrl', 'seoTitle', 'seoDescription',
           'programType', 'isFree', 'learningTrackId', 'freeRedirectMode',
           'freeRedirectUrl', 'freeTimeLabel', 'freeTargetAudience', 'freeAccessNote',
+          'city', 'hotelGallery', 'contactWhatsapp', 'whatsappMessage', 'fridayBreakNote',
           'createdAt', 'updatedAt'
         ])
         && isValidId(data.id)
@@ -108,7 +109,7 @@ service cloud.firestore {
         && data.reservationHours is number && data.reservationHours >= 1 && data.reservationHours <= 720
         && data.projectCount is number && data.projectCount >= 0 && data.projectCount <= 100
         && data.targetRevenue is number && data.targetRevenue >= 0
-        && data.status in ['open', 'upcoming', 'closed', 'archived']
+        && data.status in ['open', 'upcoming', 'closed', 'archived', 'draft']
         && data.isFeatured is bool
         && data.facilities is list && data.facilities.size() <= 30
         && (data.facilities.size() == 0 || data.facilities[0] is string)
@@ -136,6 +137,11 @@ service cloud.firestore {
         && (!('freeTimeLabel' in data) || isValidString(data.freeTimeLabel, 0, 120))
         && (!('freeTargetAudience' in data) || isValidString(data.freeTargetAudience, 0, 300))
         && (!('freeAccessNote' in data) || isValidString(data.freeAccessNote, 0, 500))
+        && (!('city' in data) || isValidString(data.city, 0, 120))
+        && (!('hotelGallery' in data) || (data.hotelGallery is list && data.hotelGallery.size() <= 12 && (data.hotelGallery.size() == 0 || data.hotelGallery[0] is map)))
+        && (!('contactWhatsapp' in data) || isValidString(data.contactWhatsapp, 0, 30))
+        && (!('whatsappMessage' in data) || isValidString(data.whatsappMessage, 0, 600))
+        && (!('fridayBreakNote' in data) || isValidString(data.fridayBreakNote, 0, 400))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }

@@ -41,6 +41,7 @@ import {
 import {
   createRegistrationTransaction,
   fetchBankSettings,
+  fetchProgramBySlugOrId,
   fetchPublicPrograms,
   fetchRegistrationTicket,
   fetchWebsiteSettings,
@@ -122,6 +123,7 @@ export function RegisterPage({
 
   const [loadingInit, setLoadingInit] = useState(true);
   const [programs, setPrograms] = useState<Program[]>([]);
+  const [draftTargetProgram, setDraftTargetProgram] = useState<Program | null>(null);
   const [selectedProgramId, setSelectedProgramId] = useState<string>(initialProgramId || DEFAULT_PROGRAM.id);
   const [selectedPackageCode, setSelectedPackageCode] = useState<TrainingPackageCode | ''>(
     initialResolvedPkg ? initialResolvedPkg.code : '',
@@ -167,14 +169,31 @@ export function RegisterPage({
         if (!active) return;
         setSettings(webSet);
         setBankSettings(bankSet);
-        const openProgs = dbPrograms.filter((p) => p.status === 'open');
+        const openProgs = dbPrograms.filter(
+          (p) => p.status === 'open' && !p.isFree && p.programType !== 'free_zoom_class',
+        );
         setPrograms(openProgs);
+
+        // If user navigated to a specific program slug (e.g. Palembang in draft), check its status first
+        let lockedDraft: Program | null = null;
+        if (initialProgramId) {
+          const inOpen = openProgs.find(
+            (p) => p.id === initialProgramId || p.slug === initialProgramId,
+          );
+          if (!inOpen) {
+            const directProg = await fetchProgramBySlugOrId(initialProgramId).catch(() => null);
+            if (directProg && directProg.status !== 'open') {
+              lockedDraft = directProg;
+            }
+          }
+        }
+        setDraftTargetProgram(lockedDraft);
 
         const preferred =
           openProgs.find((p) => p.id === initialProgramId || p.slug === initialProgramId) ||
           openProgs.find((p) => p.isFeatured) ||
           openProgs[0];
-        if (preferred) {
+        if (preferred && !lockedDraft) {
           setSelectedProgramId(preferred.id);
           const prefPackages = getProgramPackages(preferred);
           const nowMs = getSyncedNowMs();
@@ -268,8 +287,8 @@ export function RegisterPage({
     : 0;
   const isFull = activeProgram ? remainingSeats <= 0 : false;
   const waAdminLink = toWhatsappLink(
-    settings.whatsappNumber || '085121634560',
-    `Halo Admin SAKITA, saya membutuhkan bantuan pendaftaran${createdTicket ? ` (No. Registrasi: ${createdTicket.registrationNumber})` : ''}.`,
+    activeProgram?.contactWhatsapp || settings.whatsappNumber || '085121634560',
+    `Halo Admin SAKITA, saya membutuhkan bantuan pendaftaran${activeProgram ? ` ${activeProgram.name}` : ''}${createdTicket ? ` (No. Registrasi: ${createdTicket.registrationNumber})` : ''}.`,
   );
 
   const handleRefreshExpiredInvoice = async () => {
@@ -720,14 +739,57 @@ export function RegisterPage({
             )}
 
             {/* ===============================================================
-                STEP 1 — PILIH PAKET & BIODATA PESERTA
+                DRAFT / NON-OPEN GUARD (e.g., Palembang in Draft Preview)
                =============================================================== */}
-            {step === 1 && (
+            {draftTargetProgram && !resumeToken ? (
+              <div className="rounded-2xl border border-amber-500/35 bg-amber-500/10 p-6 text-center">
+                <p className="font-mono text-xs font-bold uppercase tracking-wider text-amber-300">
+                  {draftTargetProgram.status === 'draft'
+                    ? 'Draft Preview · Pendaftaran Belum Dibuka'
+                    : 'Pendaftaran Tidak Tersedia'}
+                </p>
+                <h2 className="mt-2 font-display text-xl font-bold text-[#F8FAFC]">
+                  {draftTargetProgram.name}
+                </h2>
+                <p className="mt-2 text-sm text-[#CBD5E1]">
+                  {draftTargetProgram.dateLabel} · {draftTargetProgram.location}
+                </p>
+                <p className="mx-auto mt-3 max-w-lg text-xs leading-relaxed text-amber-100/85">
+                  {draftTargetProgram.status === 'draft'
+                    ? 'Program pelatihan ini sedang dalam tahap peninjauan draft oleh administrator SAKITA. Formulir pendaftaran akan otomatis aktif begitu administrator mengubah status program menjadi "Pendaftaran Dibuka".'
+                    : 'Pendaftaran untuk program pelatihan ini saat ini belum dibuka atau sudah ditutup.'}
+                </p>
+                <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      navigate(`/pelatihan/${encodeURIComponent(draftTargetProgram.slug || draftTargetProgram.id)}`)
+                    }
+                    className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-700 bg-[#080F1D] px-4 text-xs font-semibold text-[#F8FAFC] hover:border-[#22D3EE]"
+                  >
+                    <ArrowLeft className="h-3.5 w-3.5" />
+                    <span>Kembali ke Halaman Program</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => navigate('/pelatihan')}
+                    className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#D4B77C] px-4 text-xs font-bold text-[#0B192E] hover:bg-[#E2C994]"
+                  >
+                    <span>Lihat Program Lainnya</span>
+                  </button>
+                </div>
+              </div>
+            ) : step === 1 && (
               <div className="space-y-6">
-                {programs.length > 1 && (
+                {programs.length > 1 &&
+                  !programs.some(
+                    (p) =>
+                      Boolean(initialProgramId) &&
+                      (p.id === initialProgramId || p.slug === initialProgramId),
+                  ) && (
                   <div>
                     <label className="block text-xs font-medium text-[#94A3B8]">
-                      Pilih Program Pelatihan
+                      Pilih Kota / Program Pelatihan
                     </label>
                     <select
                       value={selectedProgramId}
@@ -736,7 +798,7 @@ export function RegisterPage({
                     >
                       {programs.map((p) => (
                         <option key={p.id} value={p.id}>
-                          {p.name} ({p.dateLabel})
+                          {p.name} ({p.dateLabel} · {p.location})
                         </option>
                       ))}
                     </select>

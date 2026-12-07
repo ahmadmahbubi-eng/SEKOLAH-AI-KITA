@@ -14,9 +14,12 @@ import {
 import {
   computeInvoiceExpiresAt,
   DEFAULT_JAMBI_PROMO_CONFIG,
+  DEFAULT_PALEMBANG_PROMO_CONFIG,
   evaluateProgramPromo,
   FLAGSHIP_PROGRAM_ID,
   isTransferDateWithinPromo,
+  PALEMBANG_PROGRAM_ID,
+  PALEMBANG_PROGRAM_SLUG,
   resolvePackagePricing,
 } from './src/lib/pricing.ts';
 import type { Program, ProgramPromoConfig, TrainingPackageOption } from './src/types.ts';
@@ -47,26 +50,34 @@ try {
   console.error('Failed to read firebase-applet-config.json:', err);
 }
 
-async function getTicketStatusInFirestore(accessToken: string): Promise<string | null> {
+async function getTicketInfoInFirestore(
+  accessToken: string,
+): Promise<{ paymentStatus: string | null; programId: string | null }> {
   if (!FIREBASE_PROJECT_ID || !/^[a-zA-Z0-9_-]{32,128}$/.test(accessToken)) {
-    return null;
+    return { paymentStatus: null, programId: null };
   }
   try {
     const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(FIREBASE_PROJECT_ID)}/databases/${encodeURIComponent(FIREBASE_DATABASE_ID)}/documents/registration_tickets/${encodeURIComponent(accessToken)}`;
     const resp = await fetch(url);
-    if (!resp.ok) return null;
+    if (!resp.ok) return { paymentStatus: null, programId: null };
     const data = (await resp.json()) as {
-      fields?: { paymentStatus?: { stringValue?: string } };
+      fields?: {
+        paymentStatus?: { stringValue?: string };
+        programId?: { stringValue?: string };
+      };
     };
-    return data.fields?.paymentStatus?.stringValue || null;
+    return {
+      paymentStatus: data.fields?.paymentStatus?.stringValue || null,
+      programId: data.fields?.programId?.stringValue || null,
+    };
   } catch {
-    return null;
+    return { paymentStatus: null, programId: null };
   }
 }
 
 async function verifyTicketSubmittedInFirestore(accessToken: string): Promise<boolean> {
-  const status = await getTicketStatusInFirestore(accessToken);
-  return status === 'menunggu_verifikasi' || status === 'lunas';
+  const { paymentStatus } = await getTicketInfoInFirestore(accessToken);
+  return paymentStatus === 'menunggu_verifikasi' || paymentStatus === 'lunas';
 }
 
 // Isolated storage directories strictly outside dist/
@@ -149,6 +160,31 @@ const DEFAULT_FLAGSHIP_PACKAGES: TrainingPackageOption[] = [
     confirmedFacilities: [],
   },
 ];
+
+const DEFAULT_PALEMBANG_PACKAGES: TrainingPackageOption[] = [
+  {
+    code: 'sakita_intensive',
+    name: 'SAKITA INTENSIVE AI BOOTCAMP PALEMBANG 2027',
+    price: 1950000,
+    normalPrice: 2500000,
+    promoPrice: 1950000,
+    includesLodging: false,
+    lodgingShortLabel: 'Biaya tidak termasuk penginapan',
+    lodgingDetailLabel: 'Biaya pelatihan tidak termasuk penginapan (akomodasi diatur secara mandiri oleh peserta)',
+    highlightLabel: 'Hemat Rp550.000 (22%)',
+    ctaLabel: 'Daftar & Amankan Harga Promo',
+    accent: 'gold',
+    confirmedFacilities: [],
+  },
+];
+
+function canonicalizeProgramId(raw: unknown): string {
+  if (typeof raw !== 'string' || raw.trim().length === 0) return FLAGSHIP_PROGRAM_ID;
+  const trimmed = raw.trim();
+  if (trimmed === 'kelas-intensif-ai-sekolah-pesantren-2026') return FLAGSHIP_PROGRAM_ID;
+  if (trimmed === PALEMBANG_PROGRAM_SLUG) return PALEMBANG_PROGRAM_ID;
+  return trimmed;
+}
 
 const LEGACY_FLAGSHIP_PACKAGES: Record<string, TrainingPackageOption> = {
   paket_hemat: {
@@ -263,6 +299,9 @@ function getServerPackagesForProgram(program: Program | null, programId: string)
   if (isFlagship) {
     return DEFAULT_FLAGSHIP_PACKAGES;
   }
+  if (programId === PALEMBANG_PROGRAM_ID || program?.slug === PALEMBANG_PROGRAM_SLUG) {
+    return DEFAULT_PALEMBANG_PACKAGES;
+  }
   const safePrice = Math.max(0, Number(program?.price) || 0);
   return [
     {
@@ -305,10 +344,7 @@ async function resolveAuthoritativePackagePricing(
   packageCodeInput: unknown,
   options?: { nowMsOverride?: number; allowLegacyFallback?: boolean },
 ): Promise<AuthoritativePriceQuote | null> {
-  const cleanProgramId =
-    typeof programIdInput === 'string' && programIdInput.trim().length > 0
-      ? programIdInput.trim()
-      : FLAGSHIP_PROGRAM_ID;
+  const cleanProgramId = canonicalizeProgramId(programIdInput);
   const cleanCode = typeof packageCodeInput === 'string' ? packageCodeInput.trim() : '';
   if (!/^[a-z0-9_-]{2,40}$/.test(cleanCode)) {
     return null;
@@ -324,7 +360,15 @@ async function resolveAuthoritativePackagePricing(
           promoConfig: DEFAULT_JAMBI_PROMO_CONFIG,
           packages: DEFAULT_FLAGSHIP_PACKAGES,
         } as Program)
-      : null);
+      : cleanProgramId === PALEMBANG_PROGRAM_ID
+        ? ({
+            id: PALEMBANG_PROGRAM_ID,
+            slug: PALEMBANG_PROGRAM_SLUG,
+            reservationHours: 48,
+            promoConfig: DEFAULT_PALEMBANG_PROMO_CONFIG,
+            packages: DEFAULT_PALEMBANG_PACKAGES,
+          } as Program)
+        : null);
 
   if (!effectiveProgram) {
     return null;
@@ -400,7 +444,7 @@ let notifRuntimeConfig: NotifRuntimeConfig = readJsonFile<NotifRuntimeConfig>(NO
     '*BUKTI TRANSFER MASUK — SAKITA*\n\nNo. Reg: {{registrasi}}\nPeserta: {{nama}}\nLembaga: {{lembaga}}\nProgram: {{program}}\nPaket: {{paket}} ({{penginapan}})\nPengirim: {{pengirim}} ({{bank}})\nNominal: {{nominal}}\nStatus: Menunggu Verifikasi\n\nSilakan cek & verifikasi di Dashboard Admin:\n{{dashboard}}',
   verifiedEmailSubject: 'Pembayaran Terverifikasi (LUNAS) - Sekolah AI Kita',
   verifiedEmailTemplate:
-    'Halo {{nama}},\n\nPembayaran Anda untuk program {{program}} ({{paket}} — {{penginapan}}, No. Reg: {{registrasi}}) telah diverifikasi dan berstatus LUNAS.\n\nTanggal: {{tanggal}}\nLokasi: {{lokasi}}\n\nAkses Resmi Komunitas Sekolah AI Kita:\n{{komunitas}}\n\nSilakan persiapkan laptop pribadi dan ikuti informasi teknis di Komunitas Sekolah AI Kita.\n\nSampai jumpa di Jambi!\nTim SAKITA',
+    'Halo {{nama}},\n\nPembayaran Anda untuk program {{program}} ({{paket}} — {{penginapan}}, No. Reg: {{registrasi}}) telah diverifikasi dan berstatus LUNAS.\n\nTanggal: {{tanggal}}\nLokasi: {{lokasi}}\n\nAkses Resmi Komunitas Sekolah AI Kita:\n{{komunitas}}\n\nSilakan persiapkan laptop pribadi dan ikuti informasi teknis di Komunitas Sekolah AI Kita.\n\nSampai jumpa di lokasi pelatihan!\nTim SAKITA',
 });
 
 if (['085769427335', '6285769427335'].includes((notifRuntimeConfig.adminWhatsapp || '').replace(/\D/g, ''))) {
@@ -1098,8 +1142,8 @@ async function startServer() {
       return;
     }
 
-    const ticketStatus = await getTicketStatusInFirestore(accessToken);
-    if (ticketStatus !== 'lunas') {
+    const ticketInfo = await getTicketInfoInFirestore(accessToken);
+    if (ticketInfo.paymentStatus !== 'lunas') {
       res.status(403).json({
         unlocked: false,
         configured: false,
@@ -1108,12 +1152,26 @@ async function startServer() {
       return;
     }
 
-    const inviteUrl = communityGate.whatsappInviteUrl || process.env.COMMUNITY_WHATSAPP_LINK || '';
-    if (!communityGate.isActive || !inviteUrl) {
+    // Strict per-event WhatsApp group isolation: NEVER share Jambi's private group link with Palembang or other cities
+    const ticketProgram = ticketInfo.programId
+      ? await fetchProgramFromFirestoreRest(ticketInfo.programId)
+      : null;
+    const perProgramInviteUrl = (ticketProgram?.whatsappGroupUrl || '').trim();
+    const isJambiFlagship = !ticketInfo.programId || ticketInfo.programId === FLAGSHIP_PROGRAM_ID;
+    const inviteUrl =
+      perProgramInviteUrl ||
+      (isJambiFlagship
+        ? communityGate.whatsappInviteUrl || process.env.COMMUNITY_WHATSAPP_LINK || ''
+        : '');
+    const activeForEvent = Boolean(perProgramInviteUrl) || (isJambiFlagship && communityGate.isActive);
+
+    if (!activeForEvent || !inviteUrl) {
       res.json({
         unlocked: true,
         configured: false,
-        communityName: communityGate.communityName,
+        communityName: ticketProgram?.name
+          ? `Grup Peserta ${ticketProgram.name}`
+          : communityGate.communityName,
         description: communityGate.description,
       });
       return;
@@ -1122,7 +1180,9 @@ async function startServer() {
     res.json({
       unlocked: true,
       configured: true,
-      communityName: communityGate.communityName,
+      communityName: ticketProgram?.name
+        ? `Grup Peserta ${ticketProgram.name}`
+        : communityGate.communityName,
       description: communityGate.description,
       whatsappInviteUrl: inviteUrl,
     });
@@ -1253,11 +1313,13 @@ async function startServer() {
       registrationNumber,
       fullName,
       email,
+      programId,
       programName,
       packageName,
       includesLodging,
       dateLabel,
       location,
+      whatsappGroupUrl,
     } = req.body as Record<string, unknown>;
 
     if (typeof registrationNumber !== 'string' || typeof email !== 'string' || typeof fullName !== 'string') {
@@ -1281,10 +1343,17 @@ async function startServer() {
       return;
     }
 
+    const cleanEventProgramId = typeof programId === 'string' ? programId.trim() : '';
+    const explicitEventGroupUrl =
+      typeof whatsappGroupUrl === 'string' && /^https:\/\/.+/.test(whatsappGroupUrl.trim())
+        ? whatsappGroupUrl.trim()
+        : '';
+    const isJambiEvent = !cleanEventProgramId || cleanEventProgramId === FLAGSHIP_PROGRAM_ID;
     const verifiedCommunityLink =
-      communityGate.isActive && communityGate.whatsappInviteUrl
+      explicitEventGroupUrl ||
+      (isJambiEvent && communityGate.isActive && communityGate.whatsappInviteUrl
         ? communityGate.whatsappInviteUrl
-        : 'Silakan buka halaman status e-tiket Anda atau hubungi admin SAKITA melalui WhatsApp resmi.';
+        : 'Tautan grup WhatsApp khusus peserta kota Anda sedang disiapkan admin dan dapat diakses pada halaman status e-tiket Anda atau melalui WhatsApp resmi SAKITA.');
 
     const lodgingText =
       typeof includesLodging === 'boolean'
@@ -1299,8 +1368,8 @@ async function startServer() {
       program: String(programName || ''),
       paket: String(packageName || 'Paket Pelatihan SAKITA').slice(0, 80),
       penginapan: lodgingText,
-      tanggal: String(dateLabel || '28–30 Desember 2026'),
-      lokasi: String(location || 'Hotel Grand Makmur Jambi'),
+      tanggal: String(dateLabel || '-'),
+      lokasi: String(location || '-'),
       komunitas: verifiedCommunityLink,
     };
     const subject = notifRuntimeConfig.verifiedEmailSubject || 'Pembayaran Terverifikasi (LUNAS) - Sekolah AI Kita';

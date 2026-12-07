@@ -8,6 +8,7 @@ import {
   Edit3,
   ExternalLink,
   Globe,
+  Image as ImageIcon,
   Layers,
   Link2,
   Loader2,
@@ -25,6 +26,7 @@ import {
 } from 'lucide-react';
 import { useToast } from '../../context/ToastContext';
 import {
+  DEFAULT_PALEMBANG_PROGRAM,
   DEFAULT_PROGRAM,
   INITIAL_FACILITIES,
   INITIAL_PROJECTS,
@@ -43,6 +45,7 @@ import {
 } from '../../lib/institutionalDefaults';
 import {
   DEFAULT_INACTIVE_PROMO_CONFIG,
+  PALEMBANG_PROGRAM_ID,
   evaluateProgramPromo,
   formatIndoDateShort,
   getProgramPromoConfig,
@@ -52,6 +55,7 @@ import {
   deleteFreeClassRegistration,
   deleteProgram,
   saveProgram,
+  seedPalembangDraftProgram,
   uploadAdminAsset,
 } from '../../lib/sakitaService';
 import { useServerClock } from '../../lib/serverClock';
@@ -59,6 +63,7 @@ import { ResolvedAssetImage } from '../ResolvedAssetImage';
 import type {
   FreeClassRegistration,
   FreeRedirectMode,
+  HotelPhotoItem,
   LearningTrack,
   Program,
   ProgramDaySchedule,
@@ -148,7 +153,8 @@ function createEmptyProgram(): Program {
     startDateIso: `${year}-12-28T08:00:00+07:00`,
     endDateIso: `${year}-12-30T17:00:00+07:00`,
     durationLabel: '3 Hari · 08.00–17.00 WIB',
-    location: 'Hotel Grand Makmur Jambi',
+    city: '',
+    location: '',
     price: 1500000,
     quota: 30,
     confirmedCount: 0,
@@ -158,12 +164,16 @@ function createEmptyProgram(): Program {
     reservationHours: 48,
     projectCount: 3,
     targetRevenue: 45000000,
-    status: 'open',
+    status: 'draft',
     isFeatured: false,
     mentorIds: [],
     packages: [],
     daySchedules: [],
+    hotelGallery: [],
     whatsappGroupUrl: '',
+    contactWhatsapp: '',
+    whatsappMessage: '',
+    fridayBreakNote: '',
     seoTitle: '',
     seoDescription: '',
     facilities: [...INITIAL_FACILITIES],
@@ -208,11 +218,12 @@ function cloneProgramAsTemplate(source: Program): Program {
     id,
     slug: `${baseSlug.slice(0, 80)}-${suffix}`,
     name: `${source.name} (Angkatan Baru)`,
+    city: '',
     confirmedCount: 0,
     reservedCount: 0,
     waitlistCount: 0,
     registrationSeq: 0,
-    status: 'upcoming',
+    status: 'draft',
     isFeatured: false,
     mentorIds: [...(source.mentorIds || [])],
     packages: (source.packages || []).map((pkg) => ({
@@ -226,12 +237,17 @@ function cloneProgramAsTemplate(source: Program): Program {
     facilities: [...(source.facilities || [])],
     curriculum: (source.curriculum || []).map((item) => ({ ...item })),
     targetAudience: (source.targetAudience || []).map((item) => ({ ...item })),
-    bannerUrl: source.bannerUrl || '',
+    // Isolate per-city media & private WhatsApp group on clone
+    bannerUrl: '',
+    hotelGallery: [],
     headline: source.headline || '',
     subheadline: source.subheadline || '',
-    whatsappGroupUrl: source.whatsappGroupUrl || '',
-    seoTitle: source.seoTitle || '',
-    seoDescription: source.seoDescription || '',
+    whatsappGroupUrl: '',
+    contactWhatsapp: source.contactWhatsapp || '',
+    whatsappMessage: '',
+    fridayBreakNote: '',
+    seoTitle: '',
+    seoDescription: '',
     promoConfig: { ...DEFAULT_INACTIVE_PROMO_CONFIG },
   };
 }
@@ -254,9 +270,19 @@ export function AdminPrograms({
   const [facilitiesText, setFacilitiesText] = useState('');
   const [saving, setSaving] = useState(false);
   const [uploadingBanner, setUploadingBanner] = useState(false);
+  const [uploadingHotelPhoto, setUploadingHotelPhoto] = useState(false);
+  const [seedingPalembang, setSeedingPalembang] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Program | null>(null);
   const [deleting, setDeleting] = useState(false);
+
+  const hasPalembangProgram = useMemo(
+    () =>
+      programs.some(
+        (p) => p.id === PALEMBANG_PROGRAM_ID || p.slug === DEFAULT_PALEMBANG_PROGRAM.slug,
+      ),
+    [programs],
+  );
 
   const regCountByProgram = useMemo(() => {
     const map = new Map<string, number>();
@@ -313,6 +339,7 @@ export function AdminPrograms({
     setEditing({
       program: {
         ...program,
+        city: program.city || '',
         category: program.category || PROGRAM_CATEGORIES[0],
         format: program.format || 'offline',
         eventType: program.eventType || PROGRAM_EVENT_TYPES[0],
@@ -321,7 +348,7 @@ export function AdminPrograms({
           const normalPrice =
             typeof pkg.normalPrice === 'number'
               ? pkg.normalPrice
-              : program.id === DEFAULT_PROGRAM.id
+              : program.id === DEFAULT_PROGRAM.id || program.id === PALEMBANG_PROGRAM_ID
                 ? 2500000
                 : pkg.price;
           const promoPrice =
@@ -337,6 +364,7 @@ export function AdminPrograms({
           ...d,
           highlights: [...(d.highlights || [])],
         })),
+        hotelGallery: (program.hotelGallery || []).map((item) => ({ ...item })),
         facilities: [...(program.facilities || [])],
         curriculum: (program.curriculum || []).map((item) => ({ ...item })),
         targetAudience: (program.targetAudience || []).map((item) => ({ ...item })),
@@ -344,6 +372,9 @@ export function AdminPrograms({
         headline: program.headline || '',
         subheadline: program.subheadline || '',
         whatsappGroupUrl: program.whatsappGroupUrl || '',
+        contactWhatsapp: program.contactWhatsapp || '',
+        whatsappMessage: program.whatsappMessage || '',
+        fridayBreakNote: program.fridayBreakNote || '',
         seoTitle: program.seoTitle || '',
         seoDescription: program.seoDescription || '',
         promoConfig: { ...resolvedPromo },
@@ -396,11 +427,73 @@ export function AdminPrograms({
     try {
       const url = await uploadAdminAsset(file);
       updateProgramField('bannerUrl', url);
-      toast('success', 'Banner pelatihan berhasil diunggah', 'Jangan lupa klik Simpan Program.');
+      toast('success', 'Banner pelatihan berhasil diunggah', 'Jangan lupa klik Simpan Perubahan.');
     } catch (err) {
       toast('error', 'Unggahan banner gagal', err instanceof Error ? err.message : undefined);
     } finally {
       setUploadingBanner(false);
+    }
+  };
+
+  const handleUploadHotelPhoto = async (file: File | null) => {
+    if (!file || !editing) return;
+    const current = editing.program.hotelGallery || [];
+    if (current.length >= 12) {
+      toast('info', 'Maksimal 12 foto hotel / venue per event.');
+      return;
+    }
+    setUploadingHotelPhoto(true);
+    try {
+      const url = await uploadAdminAsset(file);
+      const nextPhoto: HotelPhotoItem = {
+        url,
+        caption: editing.program.location || 'Suasana Venue Pelatihan',
+      };
+      updateProgramField('hotelGallery', [...current, nextPhoto]);
+      toast('success', 'Foto venue / hotel berhasil diunggah', 'Jangan lupa klik Simpan Perubahan.');
+    } catch (err) {
+      toast('error', 'Unggahan foto venue gagal', err instanceof Error ? err.message : undefined);
+    } finally {
+      setUploadingHotelPhoto(false);
+    }
+  };
+
+  const handleUpdateHotelCaption = (idx: number, caption: string) => {
+    if (!editing) return;
+    const next = (editing.program.hotelGallery || []).map((item, i) =>
+      i === idx ? { ...item, caption } : item,
+    );
+    updateProgramField('hotelGallery', next);
+  };
+
+  const handleRemoveHotelPhoto = (idx: number) => {
+    if (!editing) return;
+    const next = (editing.program.hotelGallery || []).filter((_, i) => i !== idx);
+    updateProgramField('hotelGallery', next);
+  };
+
+  const handleSeedPalembangDraft = async () => {
+    if (seedingPalembang) return;
+    setSeedingPalembang(true);
+    try {
+      const res = await seedPalembangDraftProgram();
+      if (res === 'created') {
+        toast(
+          'success',
+          'Event Palembang 2027 (Draft) berhasil disinkronkan ke database',
+          'Tinjau halaman preview, unggah flyer & foto Hayo Hotel Palembang, lalu klik Publikasikan.',
+        );
+      } else {
+        toast('info', 'Event Palembang 2027 sudah tersimpan di database.');
+      }
+    } catch (err) {
+      toast(
+        'error',
+        'Gagal menyinkronkan event Palembang',
+        err instanceof Error ? err.message : undefined,
+      );
+    } finally {
+      setSeedingPalembang(false);
     }
   };
 
@@ -691,7 +784,9 @@ export function AdminPrograms({
       toast(
         'success',
         editing.isNew ? 'Event pelatihan baru berhasil disimpan' : 'Program pelatihan diperbarui',
-        `Halaman publik otomatis tersedia di /event/${finalSlug}`,
+        p.status === 'draft'
+          ? `Disimpan sebagai Draft Preview di /pelatihan/${finalSlug}`
+          : `Halaman publik aktif di /pelatihan/${finalSlug}`,
       );
       setEditing(null);
     } catch (err) {
@@ -736,15 +831,71 @@ export function AdminPrograms({
             Kelola multi-event SAKITA: bootcamp, workshop, kelas online, paket harga khusus, penugasan mentor, dan link halaman event otomatis
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => openEditor(createEmptyProgram(), true, true)}
-          className="inline-flex h-10 items-center gap-2 rounded-lg bg-slate-900 px-4 text-xs font-semibold text-white hover:bg-slate-800 whitespace-nowrap shrink-0"
-        >
-          <Plus className="h-4 w-4" />
-          <span>Buat Event Pelatihan</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {!hasPalembangProgram && (
+            <button
+              type="button"
+              disabled={seedingPalembang}
+              onClick={() => void handleSeedPalembangDraft()}
+              className="inline-flex h-10 items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-4 text-xs font-semibold text-amber-900 hover:bg-amber-100 whitespace-nowrap shrink-0 disabled:opacity-60"
+            >
+              {seedingPalembang ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <MapPin className="h-4 w-4 text-amber-700" />
+              )}
+              <span>Sinkronkan Palembang 2027 (Draft)</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => openEditor(createEmptyProgram(), true, true)}
+            className="inline-flex h-10 items-center gap-2 rounded-lg bg-slate-900 px-4 text-xs font-semibold text-white hover:bg-slate-800 whitespace-nowrap shrink-0"
+          >
+            <Plus className="h-4 w-4" />
+            <span>Buat Event Pelatihan</span>
+          </button>
+        </div>
       </div>
+
+      {/* Multi-City Palembang Draft Sync Notice */}
+      {!hasPalembangProgram && (
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-amber-200 bg-amber-50/70 px-5 py-4">
+          <div className="max-w-2xl">
+            <p className="font-mono text-[11px] font-bold uppercase tracking-wider text-amber-800">
+              MULTI-CITY EDITION · PALEMBANG 2027 SIAP DISINKRONKAN
+            </p>
+            <p className="mt-1 text-xs leading-relaxed text-slate-700">
+              Template <strong>SAKITA INTENSIVE AI BOOTCAMP PALEMBANG 2027</strong> (1–3 Januari 2027 · Hayo Hotel Palembang · Promo s.d. 25 Desember 2026) belum tersimpan di Firestore. Klik tombol di samping untuk menyimpannya dalam status <strong>Draft (Preview)</strong> tanpa mengubah data pelatihan Jambi.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {onPreviewProgram && (
+              <button
+                type="button"
+                onClick={() => onPreviewProgram(DEFAULT_PALEMBANG_PROGRAM.slug)}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+                <span>Preview Palembang</span>
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={seedingPalembang}
+              onClick={() => void handleSeedPalembangDraft()}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-amber-600 px-3.5 text-xs font-semibold text-white hover:bg-amber-700 whitespace-nowrap disabled:opacity-60"
+            >
+              {seedingPalembang ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Sparkles className="h-3.5 w-3.5" />
+              )}
+              <span>Simpan ke Database (Draft)</span>
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* KPI Strip */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -780,6 +931,7 @@ export function AdminPrograms({
           {(
             [
               { id: 'all', label: 'Semua' },
+              { id: 'draft', label: 'Draft (Preview)' },
               { id: 'open', label: 'Dibuka' },
               { id: 'upcoming', label: 'Segera Dibuka' },
               { id: 'closed', label: 'Ditutup' },
@@ -823,9 +975,9 @@ export function AdminPrograms({
           filteredPrograms.map((p) => {
             const remaining = computeRemainingSeats(p.quota, p.confirmedCount, p.reservedCount);
             const moduleCount = p.curriculum?.length || p.projectCount;
-            const sharePath = `/event/${p.slug || p.id}`;
+            const sharePath = `/pelatihan/${p.slug || p.id}`;
             const fullEventUrl = `${window.location.origin}${sharePath}`;
-            const fullRegisterUrl = `${window.location.origin}/daftar?program=${encodeURIComponent(p.id)}`;
+            const fullRegisterUrl = `${window.location.origin}/pelatihan/${p.slug || p.id}/daftar`;
             const startingPrice = getProgramStartingPrice(p, nowMs);
             const pkgs = getProgramPackages(p);
             const promoState = evaluateProgramPromo(p, nowMs);
@@ -844,19 +996,31 @@ export function AdminPrograms({
                     <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
                       <span className="font-mono font-semibold text-indigo-600">{p.id}</span>
                       <span>·</span>
-                      <span
-                        className={`font-semibold ${
-                          p.status === 'open'
-                            ? 'text-emerald-700'
-                            : p.status === 'upcoming'
-                              ? 'text-sky-700'
-                              : p.status === 'closed'
-                                ? 'text-amber-700'
-                                : 'text-slate-500'
-                        }`}
-                      >
-                        {getProgramStatusLabel(p.status)}
-                      </span>
+                      {p.status === 'draft' ? (
+                        <span className="rounded bg-amber-100 px-2 py-0.5 font-mono text-[11px] font-bold uppercase text-amber-900">
+                          DRAFT (PREVIEW)
+                        </span>
+                      ) : (
+                        <span
+                          className={`font-semibold ${
+                            p.status === 'open'
+                              ? 'text-emerald-700'
+                              : p.status === 'upcoming'
+                                ? 'text-sky-700'
+                                : p.status === 'closed'
+                                  ? 'text-amber-700'
+                                  : 'text-slate-500'
+                          }`}
+                        >
+                          {getProgramStatusLabel(p.status)}
+                        </span>
+                      )}
+                      {p.city && (
+                        <>
+                          <span>·</span>
+                          <span className="font-semibold text-slate-800">{p.city}</span>
+                        </>
+                      )}
                       <span>·</span>
                       <span className="font-medium text-slate-700">
                         {getProgramFormatLabel(p.format)}
@@ -973,7 +1137,7 @@ export function AdminPrograms({
                         className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 whitespace-nowrap"
                       >
                         <ExternalLink className="h-3.5 w-3.5" />
-                        <span>Lihat Event</span>
+                        <span>{p.status === 'draft' ? 'Preview Draft' : 'Lihat Event'}</span>
                       </button>
                     )}
                     {p.status === 'open' ? (
@@ -992,7 +1156,7 @@ export function AdminPrograms({
                         className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 whitespace-nowrap"
                       >
                         <Unlock className="h-3.5 w-3.5" />
-                        <span>Buka</span>
+                        <span>{p.status === 'draft' ? 'Publikasikan' : 'Buka'}</span>
                       </button>
                     )}
                     {p.status !== 'archived' && (
@@ -1248,7 +1412,7 @@ export function AdminPrograms({
                     </label>
                     <div className="mt-1 flex items-center overflow-hidden rounded-lg border border-slate-300 bg-slate-50">
                       <span className="border-r border-slate-300 px-3 py-2 font-mono text-xs text-slate-500">
-                        /event/
+                        /pelatihan/
                       </span>
                       <input
                         type="text"
@@ -1391,8 +1555,9 @@ export function AdminPrograms({
                       onChange={(e) => updateProgramField('status', e.target.value as ProgramStatus)}
                       className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
                     >
-                      <option value="open">Pendaftaran Dibuka</option>
-                      <option value="upcoming">Segera Dibuka</option>
+                      <option value="draft">Draft (Belum Publik — Hanya Preview)</option>
+                      <option value="open">Pendaftaran Dibuka (Publik)</option>
+                      <option value="upcoming">Segera Dibuka (Publik)</option>
                       <option value="closed">Pendaftaran Ditutup</option>
                       <option value="archived">Diarsipkan (Sembunyikan)</option>
                     </select>
@@ -1461,11 +1626,22 @@ export function AdminPrograms({
                   </div>
 
                   <div>
+                    <label className="block text-xs font-medium text-slate-700">Kota Pelaksanaan</label>
+                    <input
+                      type="text"
+                      placeholder="Contoh: Palembang, Sumatera Selatan atau Jambi"
+                      value={editing.program.city || ''}
+                      onChange={(e) => updateProgramField('city', e.target.value)}
+                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                    />
+                  </div>
+
+                  <div>
                     <label className="block text-xs font-medium text-slate-700">Lokasi / Media *</label>
                     <input
                       type="text"
                       required
-                      placeholder="Hotel Grand Makmur, Jambi atau Online via Zoom"
+                      placeholder="Hayo Hotel Palembang / Hotel Grand Makmur Jambi / Online via Zoom"
                       value={editing.program.location}
                       onChange={(e) => updateProgramField('location', e.target.value)}
                       className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
@@ -1515,13 +1691,52 @@ export function AdminPrograms({
 
                   <div>
                     <label className="block text-xs font-medium text-slate-700">
-                      Link Grup WhatsApp Khusus Event (Opsional)
+                      Link Grup WhatsApp Khusus Peserta Event Ini (Privat)
                     </label>
                     <input
                       type="url"
-                      placeholder="https://chat.whatsapp.com/... (kosongkan untuk default SAKITA)"
+                      placeholder="https://chat.whatsapp.com/... (terpisah dari kota lain)"
                       value={editing.program.whatsappGroupUrl || ''}
                       onChange={(e) => updateProgramField('whatsappGroupUrl', e.target.value)}
+                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700">
+                      Nomor WhatsApp Narahubung Event (Opsional)
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="6285121634560 (kosongkan untuk nomor resmi SAKITA)"
+                      value={editing.program.contactWhatsapp || ''}
+                      onChange={(e) => updateProgramField('contactWhatsapp', e.target.value)}
+                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700">
+                      Catatan Jadwal Khusus Hari Jumat (Opsional)
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Khusus hari Jumat: istirahat siang & Shalat Jumat pukul 11.30–13.30 WIB."
+                      value={editing.program.fridayBreakNote || ''}
+                      onChange={(e) => updateProgramField('fridayBreakNote', e.target.value)}
+                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                    />
+                  </div>
+
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-medium text-slate-700">
+                      Pesan WhatsApp Otomatis Tombol Hubungi Admin (Opsional)
+                    </label>
+                    <textarea
+                      rows={2}
+                      placeholder="Assalamu'alaikum, saya tertarik mengikuti pelatihan SAKITA..."
+                      value={editing.program.whatsappMessage || ''}
+                      onChange={(e) => updateProgramField('whatsappMessage', e.target.value)}
                       className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
                     />
                   </div>
@@ -2254,6 +2469,77 @@ export function AdminPrograms({
                     )}
                   </div>
 
+                  {/* Per-Event Hotel / Venue Photo Gallery */}
+                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-semibold text-slate-800">
+                          Galeri Foto Hotel / Venue Khusus Event Ini (Asli)
+                        </p>
+                        <p className="mt-0.5 text-xs text-slate-500">
+                          Unggah foto asli lokasi pelatihan (misal: Hayo Hotel Palembang). Foto hotel Jambi tidak akan pernah dipakai di kota lain.
+                        </p>
+                      </div>
+                      <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100">
+                        {uploadingHotelPhoto ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          <ImageIcon className="h-4 w-4" />
+                        )}
+                        <span>{uploadingHotelPhoto ? 'Mengunggah...' : 'Tambah Foto Venue'}</span>
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                          className="hidden"
+                          onChange={(e) => {
+                            void handleUploadHotelPhoto(e.target.files?.[0] || null);
+                            e.currentTarget.value = '';
+                          }}
+                        />
+                      </label>
+                    </div>
+
+                    {(editing.program.hotelGallery || []).length === 0 ? (
+                      <p className="mt-3 rounded-lg border border-dashed border-slate-300 bg-white px-4 py-3 text-xs text-slate-500">
+                        Belum ada foto venue khusus yang diunggah untuk event ini.
+                      </p>
+                    ) : (
+                      <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        {(editing.program.hotelGallery || []).map((photo, idx) => (
+                          <div
+                            key={`venue-${idx}-${photo.url.slice(-16)}`}
+                            className="overflow-hidden rounded-lg border border-slate-200 bg-white"
+                          >
+                            <div className="aspect-[16/10] w-full overflow-hidden bg-slate-100">
+                              <ResolvedAssetImage
+                                src={photo.url}
+                                alt={photo.caption || `Foto venue ${idx + 1}`}
+                                className="h-full w-full object-cover"
+                              />
+                            </div>
+                            <div className="flex items-center gap-2 p-2.5">
+                              <input
+                                type="text"
+                                value={photo.caption}
+                                onChange={(e) => handleUpdateHotelCaption(idx, e.target.value)}
+                                placeholder="Keterangan foto (misal: Ballroom Hayo Hotel Palembang)"
+                                className="flex-1 rounded border border-slate-300 px-2.5 py-1 text-xs"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveHotelPhoto(idx)}
+                                aria-label="Hapus foto venue"
+                                className="inline-flex items-center justify-center rounded border border-rose-200 bg-rose-50 p-1.5 text-rose-600 hover:bg-rose-100"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
                   {/* Headline & Subheadline */}
                   <div className="grid grid-cols-1 gap-4">
                     <div>
@@ -2585,10 +2871,10 @@ export function AdminPrograms({
                     <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs">
                       <p className="font-semibold text-slate-800">Tautan Otomatis Event Ini:</p>
                       <p className="mt-1 font-mono text-indigo-700">
-                        {window.location.origin}/event/{editing.program.slug || editing.program.id}
+                        {window.location.origin}/pelatihan/{editing.program.slug || editing.program.id}
                       </p>
                       <p className="mt-1 font-mono text-slate-600">
-                        {window.location.origin}/daftar?program={editing.program.id}
+                        {window.location.origin}/pelatihan/{editing.program.slug || editing.program.id}/daftar
                       </p>
                     </div>
                   </div>

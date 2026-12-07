@@ -8,6 +8,8 @@ import type {
 } from '../types';
 
 export const FLAGSHIP_PROGRAM_ID = 'sakita-2026-batch-1';
+export const PALEMBANG_PROGRAM_ID = 'sakita-palembang-2027-batch-1';
+export const PALEMBANG_PROGRAM_SLUG = 'bootcamp-palembang-januari-2027';
 
 export const DEFAULT_JAMBI_PROMO_CONFIG: ProgramPromoConfig = {
   enabled: true,
@@ -22,6 +24,26 @@ export const DEFAULT_JAMBI_PROMO_CONFIG: ProgramPromoConfig = {
   ctaLabel: 'Daftar & Amankan Harga Promo',
   startDate: '',
   endDate: '2026-12-17',
+  endTime: '23:59:59',
+  timezone: 'Asia/Jakarta',
+  showCountdown: true,
+  showStrikethrough: true,
+  showSavings: true,
+};
+
+export const DEFAULT_PALEMBANG_PROMO_CONFIG: ProgramPromoConfig = {
+  enabled: true,
+  status: 'auto',
+  name: 'EARLY BIRD SPECIAL',
+  title: 'Investasi Keterampilan Masa Depan',
+  description:
+    'Nikmati harga promo Rp1.950.000 (hemat Rp550.000) hanya hingga 25 Desember 2026.',
+  normalPriceNotice: 'Harga normal Rp2.500.000 berlaku mulai 26 Desember 2026.',
+  termsNotice:
+    'Harga promo berlaku bagi peserta yang menyelesaikan pembayaran paling lambat 25 Desember 2026 pukul 23.59 WIB. Pendaftaran tanpa pembayaran tidak mengunci harga promo. Biaya pelatihan tidak termasuk penginapan.',
+  ctaLabel: 'Daftar & Amankan Harga Promo',
+  startDate: '',
+  endDate: '2026-12-25',
   endTime: '23:59:59',
   timezone: 'Asia/Jakarta',
   showCountdown: true,
@@ -135,6 +157,12 @@ export function getProgramPromoConfig(program?: Program | null): ProgramPromoCon
       ...DEFAULT_INACTIVE_PROMO_CONFIG,
       ...program.promoConfig,
     };
+  }
+  if (
+    program &&
+    (program.id === PALEMBANG_PROGRAM_ID || program.slug === PALEMBANG_PROGRAM_SLUG)
+  ) {
+    return { ...DEFAULT_PALEMBANG_PROMO_CONFIG };
   }
   if (!program || program.id === FLAGSHIP_PROGRAM_ID) {
     return { ...DEFAULT_JAMBI_PROMO_CONFIG };

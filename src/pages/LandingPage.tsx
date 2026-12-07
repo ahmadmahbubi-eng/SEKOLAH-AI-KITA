@@ -43,9 +43,11 @@ import { useToast } from '../context/ToastContext';
 import {
   DAILY_SESSION_TIMETABLE,
   DEFAULT_DEMO_APPS,
+  DEFAULT_PALEMBANG_PROGRAM,
   DEFAULT_PROGRAM,
   DEFAULT_TRAINERS,
   DEFAULT_WEBSITE_SETTINGS,
+  FRIDAY_SESSION_TIMETABLE,
   getProgramFormatLabel,
   getProgramPackages,
   getProgramStatusLabel,
@@ -62,6 +64,7 @@ import {
 } from '../lib/metaPixel';
 import {
   fetchInstitutionProfile,
+  fetchProgramBySlugOrId,
   fetchPublicDemoApps,
   fetchPublicPrograms,
   fetchPublicTrainers,
@@ -71,6 +74,8 @@ import {
 import {
   formatIndoDateShort,
   getTimezoneShortLabel,
+  PALEMBANG_PROGRAM_ID,
+  PALEMBANG_PROGRAM_SLUG,
   resolveProgramPackagePricings,
 } from '../lib/pricing';
 import { applyPageSeo, SEO_DEFAULTS } from '../lib/seo';
@@ -206,7 +211,7 @@ export function LandingPage({
   const [institutionProfile, setInstitutionProfile] = useState<InstitutionProfile>(
     DEFAULT_INSTITUTION_PROFILE,
   );
-  const [programs, setPrograms] = useState<Program[]>([DEFAULT_PROGRAM]);
+  const [programs, setPrograms] = useState<Program[]>([DEFAULT_PROGRAM, DEFAULT_PALEMBANG_PROGRAM]);
   const [trainers, setTrainers] = useState<TrainerProfile[]>(DEFAULT_TRAINERS);
   const [demoApps, setDemoApps] = useState<DemoAppItem[]>(DEFAULT_DEMO_APPS);
   const [selectedProgramId, setSelectedProgramId] = useState<string>(DEFAULT_PROGRAM.id);
@@ -244,11 +249,44 @@ export function LandingPage({
         if (dbDemoApps.length > 0) {
           setDemoApps(dbDemoApps);
         }
-        const visiblePrograms = dbPrograms
+        const previewParam = new URLSearchParams(window.location.search).get('preview');
+        const wantsPalembangPreview =
+          previewParam === 'palembang' || previewParam === 'all' || previewParam === 'draft';
+
+        let mergedPrograms = [...dbPrograms];
+        if (initialProgramSlug) {
+          const alreadyHas = mergedPrograms.some(
+            (p) => p.slug === initialProgramSlug || p.id === initialProgramSlug,
+          );
+          if (!alreadyHas) {
+            const directProg = await fetchProgramBySlugOrId(initialProgramSlug).catch(() => null);
+            if (directProg) {
+              mergedPrograms = [...mergedPrograms, directProg];
+            }
+          }
+        } else if (wantsPalembangPreview) {
+          const alreadyHasPalembang = mergedPrograms.some(
+            (p) => p.id === PALEMBANG_PROGRAM_ID || p.slug === PALEMBANG_PROGRAM_SLUG,
+          );
+          if (!alreadyHasPalembang) {
+            const draftPalembang = await fetchProgramBySlugOrId(PALEMBANG_PROGRAM_ID).catch(
+              () => DEFAULT_PALEMBANG_PROGRAM,
+            );
+            if (draftPalembang) {
+              mergedPrograms = [...mergedPrograms, draftPalembang];
+            }
+          }
+        }
+
+        const visiblePrograms = mergedPrograms
           .filter(
             (p) =>
               p.status !== 'archived' &&
-              (!p.isFree && p.programType !== 'free_zoom_class' ||
+              (p.status !== 'draft' ||
+                wantsPalembangPreview ||
+                (Boolean(initialProgramSlug) &&
+                  (p.slug === initialProgramSlug || p.id === initialProgramSlug))) &&
+              ((!p.isFree && p.programType !== 'free_zoom_class') ||
                 (Boolean(initialProgramSlug) &&
                   (p.slug === initialProgramSlug || p.id === initialProgramSlug))),
           )
@@ -327,14 +365,21 @@ export function LandingPage({
     activeProgram.reservedCount,
   );
   const isProgramFull = remainingSeats <= 0;
+  const isProgramDraft = activeProgram.status === 'draft';
   const isProgramUpcoming = activeProgram.status === 'upcoming';
   const isProgramClosed = activeProgram.status !== 'open';
+  const isNonLodgingBootcamp =
+    isFlagshipProgram ||
+    (programPackages.length === 1 &&
+      programPackages[0]?.includesLodging === false &&
+      (activeProgram.format || 'offline') === 'offline');
 
   const waLink = toWhatsappLink(
-    settings.whatsappNumber || '085121634560',
-    isFlagshipProgram
-      ? OFFICIAL_JAMBI_WA_MESSAGE
-      : `Assalamu'alaikum, saya tertarik mengikuti ${activeProgram.name} (${activeProgram.dateLabel}). Mohon informasi pendaftarannya.`,
+    activeProgram.contactWhatsapp || settings.whatsappNumber || '085121634560',
+    activeProgram.whatsappMessage?.trim() ||
+      (isFlagshipProgram
+        ? OFFICIAL_JAMBI_WA_MESSAGE
+        : `Assalamu'alaikum, saya tertarik mengikuti ${activeProgram.name} tanggal ${activeProgram.dateLabel} di ${activeProgram.location}. Mohon informasi pendaftarannya.`),
   );
 
   // Sync dynamic page title & meta tags for homepage vs dedicated event pages
@@ -390,7 +435,10 @@ export function LandingPage({
     (isPrimaryShowcase
       ? settings.heroSubheadline
       : `${activeProgram.durationLabel} · ${activeProgram.location}`);
-  const heroBannerUrl = activeProgram.bannerUrl?.trim() || settings.bannerUrl;
+  // NEVER reuse Jambi's global banner on a dedicated other-city event page
+  const heroBannerUrl = isDedicatedEventRoute
+    ? activeProgram.bannerUrl?.trim() || ''
+    : activeProgram.bannerUrl?.trim() || settings.bannerUrl;
 
   const projects = useMemo(
     () =>
@@ -434,23 +482,6 @@ export function LandingPage({
     [demoApps],
   );
 
-  const rawFaqs = settings.faqs?.length ? settings.faqs : DEFAULT_WEBSITE_SETTINGS.faqs;
-  const faqs = rawFaqs.filter(
-    (item) => item.question.trim().length > 0 && item.answer.trim().length > 0,
-  );
-  const moduleCount = projects.length || activeProgram.projectCount;
-
-  const heroHeadlineLines = heroHeadline
-    .split('\n')
-    .map((line) => line.trim())
-    .filter(Boolean);
-
-  const showHotelGallery =
-    isFlagshipProgram || activeProgram.location.toLowerCase().includes('grand makmur');
-  const hotelGallery = showHotelGallery ? settings.hotelGallery || [] : [];
-  const safeHotelIdx = hotelGallery.length > 0 ? activeHotelIdx % hotelGallery.length : 0;
-  const activeHotelPhoto = hotelGallery[safeHotelIdx];
-
   const venueFacilities = useMemo(() => {
     if (activeProgram.facilities && activeProgram.facilities.length > 0) {
       return activeProgram.facilities;
@@ -460,6 +491,94 @@ export function LandingPage({
     }
     return INITIAL_FACILITIES;
   }, [activeProgram.facilities, primaryPricing]);
+
+  const rawFaqs = settings.faqs?.length ? settings.faqs : DEFAULT_WEBSITE_SETTINGS.faqs;
+  const faqs = useMemo(() => {
+    const cleanList = rawFaqs.filter(
+      (item) => item.question.trim().length > 0 && item.answer.trim().length > 0,
+    );
+    if (isFlagshipProgram) return cleanList;
+    const cityShort = (activeProgram.city || activeProgram.location || '').split(',')[0].trim();
+    return cleanList.map((item) => {
+      const qLower = item.question.toLowerCase();
+      if (qLower.includes('kapan dan di mana pelatihan jambi')) {
+        return {
+          question: `Kapan dan di mana pelatihan ${cityShort || activeProgram.name} dilaksanakan?`,
+          answer: `${activeProgram.name} dilaksanakan selama ${activeProgram.durationLabel} pada ${activeProgram.dateLabel}, bertempat di ${activeProgram.location}.`,
+        };
+      }
+      if (qLower.includes('berapa biaya pelatihan') && qLower.includes('early bird')) {
+        return {
+          question: item.question,
+          answer: hasActiveEarlyBird && promoDeadlineLabel
+            ? `Biaya pelatihan tersedia dalam satu paket tunggal: harga promo Early Bird ${formatRupiah(startingPrice)}${startingNormalPrice > startingPrice ? ` (hemat ${formatRupiah(startingNormalPrice - startingPrice)})` : ''} yang berlaku hingga ${promoDeadlineLabel} pukul 23.59 ${promoTimezoneLabel}. ${promoConfig.normalPriceNotice || `Harga normal ${formatRupiah(startingNormalPrice)}.`}`
+            : `Biaya pelatihan untuk ${activeProgram.name} adalah ${startingPrice === 0 ? 'Gratis' : formatRupiah(startingPrice)} per peserta.`,
+        };
+      }
+      if (qLower.includes('apa saja fasilitas yang didapatkan')) {
+        return {
+          question: item.question,
+          answer: `Peserta mendapatkan fasilitas lengkap di ${activeProgram.location}: ${venueFacilities.join(', ')}.`,
+        };
+      }
+      if (qLower.includes('pendaftaran tanpa pembayaran')) {
+        return {
+          question: item.question,
+          answer: promoDeadlineLabel
+            ? `Tidak. Harga promo Early Bird ${formatRupiah(startingPrice)} hanya berlaku bagi peserta yang menyelesaikan pembayaran paling lambat ${promoDeadlineLabel} pukul 23.59 ${promoTimezoneLabel}. Jika pembayaran dilakukan setelah batas tersebut, sistem akan menerapkan harga normal ${formatRupiah(startingNormalPrice)}.`
+            : item.answer,
+        };
+      }
+      return item;
+    });
+  }, [
+    rawFaqs,
+    isFlagshipProgram,
+    activeProgram.city,
+    activeProgram.location,
+    activeProgram.name,
+    activeProgram.durationLabel,
+    activeProgram.dateLabel,
+    hasActiveEarlyBird,
+    promoDeadlineLabel,
+    startingPrice,
+    startingNormalPrice,
+    promoTimezoneLabel,
+    promoConfig.normalPriceNotice,
+    venueFacilities,
+  ]);
+  const moduleCount = projects.length || activeProgram.projectCount;
+
+  const heroHeadlineLines = heroHeadline
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+  // Strict per-event hotel gallery isolation: Palembang NEVER inherits Hotel Grand Makmur Jambi photos
+  const eventOwnHotelGallery = Array.isArray(activeProgram.hotelGallery)
+    ? activeProgram.hotelGallery.filter((item) => item && item.url && item.url.trim().length > 0)
+    : [];
+  const allowGlobalGrandMakmurFallback =
+    isFlagshipProgram || activeProgram.location.toLowerCase().includes('grand makmur');
+  const hotelGallery =
+    eventOwnHotelGallery.length > 0
+      ? eventOwnHotelGallery
+      : allowGlobalGrandMakmurFallback
+        ? settings.hotelGallery || []
+        : [];
+  const showHotelGallery = hotelGallery.length > 0;
+  const safeHotelIdx = hotelGallery.length > 0 ? activeHotelIdx % hotelGallery.length : 0;
+  const activeHotelPhoto = hotelGallery[safeHotelIdx];
+
+  const multiCityBootcamps = useMemo(() => {
+    return programs.filter(
+      (p) =>
+        p.status !== 'archived' &&
+        !p.isFree &&
+        p.programType !== 'free_zoom_class' &&
+        (p.format || 'offline') === 'offline',
+    );
+  }, [programs]);
 
   useEffect(() => {
     setActiveDayTab(0);
@@ -504,10 +623,14 @@ export function LandingPage({
   };
 
   const goToRegister = (programId?: string, packageCode?: TrainingPackageCode) => {
-    const target = programId || activeProgram.id;
-    const params = new URLSearchParams({ program: target });
+    const targetProg = programId
+      ? programs.find((p) => p.id === programId || p.slug === programId) || activeProgram
+      : activeProgram;
+    const slugSegment = encodeURIComponent(targetProg.slug || targetProg.id);
+    const params = new URLSearchParams();
     if (packageCode) params.set('paket', packageCode);
-    navigate(`/daftar?${params.toString()}`);
+    const qs = params.toString();
+    navigate(`/pelatihan/${slugSegment}/daftar${qs ? `?${qs}` : ''}`);
   };
 
   const togglePackageDetails = (code: string) => {
@@ -522,23 +645,32 @@ export function LandingPage({
     galleryModalOpen;
 
   const activeDay = dayTabs[activeDayTab] || dayTabs[0];
-  const heroPrimaryCtaLabel = isProgramUpcoming
-    ? 'Segera Dibuka'
-    : isProgramClosed
-      ? 'Pendaftaran Ditutup'
-      : isProgramFull
-        ? 'Daftar Tunggu'
-        : 'Daftar Pelatihan Sekarang';
+  const isActiveDayFriday = Boolean(activeDay?.dateNote?.toLowerCase().includes('jumat'));
+  const activeDailyTimetable = isActiveDayFriday
+    ? FRIDAY_SESSION_TIMETABLE
+    : DAILY_SESSION_TIMETABLE;
 
-  const pricingPrimaryCtaLabel = isProgramUpcoming
-    ? 'Segera Dibuka'
-    : isProgramClosed
-      ? 'Pendaftaran Ditutup'
-      : isProgramFull
-        ? 'Daftar Tunggu Pelatihan'
-        : hasActiveEarlyBird
-          ? promoConfig.ctaLabel || 'Daftar & Amankan Harga Promo'
+  const heroPrimaryCtaLabel = isProgramDraft
+    ? 'Draft Preview (Belum Dibuka)'
+    : isProgramUpcoming
+      ? 'Segera Dibuka'
+      : isProgramClosed
+        ? 'Pendaftaran Ditutup'
+        : isProgramFull
+          ? 'Daftar Tunggu'
           : 'Daftar Pelatihan Sekarang';
+
+  const pricingPrimaryCtaLabel = isProgramDraft
+    ? 'Draft Preview (Belum Dibuka)'
+    : isProgramUpcoming
+      ? 'Segera Dibuka'
+      : isProgramClosed
+        ? 'Pendaftaran Ditutup'
+        : isProgramFull
+          ? 'Daftar Tunggu Pelatihan'
+          : hasActiveEarlyBird
+            ? promoConfig.ctaLabel || 'Daftar & Amankan Harga Promo'
+            : 'Daftar Pelatihan Sekarang';
 
   return (
     <div id="beranda" className="min-h-screen overflow-x-hidden bg-[#080F1D] text-[#F8FAFC]">
@@ -553,6 +685,30 @@ export function LandingPage({
       />
 
       <main>
+        {/* Draft Preview Notice Bar (for Admin review before publishing) */}
+        {isProgramDraft && (
+          <div className="border-b border-amber-500/40 bg-amber-500/12">
+            <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-xs sm:px-6 lg:px-8">
+              <div className="flex items-center gap-2 text-amber-200">
+                <span className="rounded border border-amber-400/50 bg-amber-500/20 px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-amber-100">
+                  DRAFT PREVIEW
+                </span>
+                <span>
+                  Halaman <strong>{activeProgram.name}</strong> sedang dalam status draft untuk peninjauan administrator dan belum menerima pendaftaran publik.
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => navigate('/admin')}
+                className="inline-flex items-center gap-1 rounded-lg border border-amber-400/50 bg-amber-500/20 px-3 py-1 font-semibold text-amber-100 transition-colors hover:bg-amber-500/30"
+              >
+                <span>Publikasikan via Dashboard Admin</span>
+                <ArrowRight className="h-3 w-3" />
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Dedicated Event Context Bar */}
         {isDedicatedEventRoute && (
           <div className="border-b border-slate-800/90 bg-[#0B1528]">
@@ -641,7 +797,9 @@ export function LandingPage({
                 </h1>
 
                 <p className="mt-4 max-w-2xl text-sm leading-relaxed text-[#E2E8F0] sm:text-base [text-wrap:balance]">
-                  {heroSubheadline}
+                  {isDedicatedEventRoute && activeProgram.description
+                    ? activeProgram.description
+                    : heroSubheadline}
                 </p>
 
                 <p className="mt-2.5 font-display text-sm font-semibold text-[#22D3EE] sm:text-[15px]">
@@ -703,15 +861,96 @@ export function LandingPage({
                 className="lg:col-span-5"
               >
                 {heroBannerUrl ? (
-                  <div className="relative aspect-[16/11] overflow-hidden rounded-2xl border border-slate-800 bg-[#0F172A]">
-                    <ResolvedAssetImage
-                      src={heroBannerUrl}
-                      alt={`Banner ${activeProgram.name}`}
-                      loading="eager"
-                      className="h-full w-full object-cover"
-                    />
-                    <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#080F1D]/90 via-[#080F1D]/45 to-transparent p-4">
-                      <p className="text-xs font-semibold text-[#F8FAFC]">{activeProgram.name}</p>
+                  <div
+                    className={`overflow-hidden rounded-2xl border bg-gradient-to-b from-[#0F1C34]/95 to-[#0A1324] ${
+                      hasActiveEarlyBird
+                        ? 'border-[#D4AF37]/45 shadow-[0_24px_60px_-28px_rgba(212,175,55,0.22)]'
+                        : 'border-slate-700/80 shadow-[0_24px_60px_-28px_rgba(34,211,238,0.2)]'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPreviewPhoto({
+                          url: heroBannerUrl,
+                          caption: `Poster Resmi — ${activeProgram.name}`,
+                        })
+                      }
+                      aria-label={`Perbesar poster resmi ${activeProgram.name}`}
+                      className="group relative block w-full overflow-hidden border-b border-slate-800/90 bg-[#061022] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22D3EE]"
+                    >
+                      <ResolvedAssetImage
+                        src={heroBannerUrl}
+                        alt={`Poster Resmi ${activeProgram.name}`}
+                        loading="eager"
+                        className="mx-auto max-h-[430px] w-full object-contain transition-transform duration-300 group-hover:scale-[1.015]"
+                      />
+                      <span className="pointer-events-none absolute right-3 bottom-3 rounded-lg border border-slate-700/80 bg-[#080F1D]/85 px-2.5 py-1 text-[11px] font-semibold text-[#F8FAFC] backdrop-blur-sm">
+                        Klik untuk perbesar poster
+                      </span>
+                    </button>
+
+                    <div className="p-4 sm:p-5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <p
+                            className={`font-mono text-[10px] font-bold uppercase tracking-[0.14em] ${
+                              hasActiveEarlyBird ? 'text-[#EBD077]' : 'text-[#22D3EE]'
+                            }`}
+                          >
+                            {hasActiveEarlyBird
+                              ? promoConfig.name || 'EARLY BIRD SPECIAL'
+                              : 'INVESTASI PELATIHAN'}
+                          </p>
+                          <div className="mt-1 flex flex-wrap items-baseline gap-2">
+                            <span
+                              className={`font-mono text-2xl font-bold tracking-tight tabular-nums ${
+                                hasActiveEarlyBird ? 'text-[#EBD077]' : 'text-[#F8FAFC]'
+                              }`}
+                            >
+                              {startingPrice === 0 ? 'Gratis' : formatRupiah(startingPrice)}
+                            </span>
+                            {hasActiveEarlyBird &&
+                              promoConfig.showStrikethrough &&
+                              startingNormalPrice > startingPrice && (
+                                <span className="font-mono text-xs text-slate-400 line-through tabular-nums">
+                                  {formatRupiah(startingNormalPrice)}
+                                </span>
+                              )}
+                          </div>
+                        </div>
+
+                        {hasActiveEarlyBird &&
+                          promoConfig.showSavings &&
+                          startingNormalPrice > startingPrice && (
+                            <span className="rounded border border-[#10B981]/40 bg-[#10B981]/12 px-2 py-1 font-mono text-[10px] font-bold text-[#34D399] tabular-nums">
+                              Hemat {formatRupiah(startingNormalPrice - startingPrice)}
+                              {primaryPricing && primaryPricing.savingsPercentage > 0
+                                ? ` (${primaryPricing.savingsPercentage}%)`
+                                : ''}
+                            </span>
+                          )}
+                      </div>
+
+                      {hasActiveEarlyBird &&
+                        promoConfig.showCountdown &&
+                        activePromo.cutoffIso && (
+                          <div className="mt-3">
+                            <CountdownTimer
+                              targetIso={activePromo.cutoffIso}
+                              nowMs={serverNowMs}
+                              variant="promo"
+                              compact
+                              hideWhenExpired
+                              title={
+                                promoDeadlineLabel
+                                  ? `Promo Berakhir · ${promoDeadlineLabel} Pukul 23.59`
+                                  : 'Batas Waktu Early Bird'
+                              }
+                              timezoneLabel={promoTimezoneLabel}
+                            />
+                          </div>
+                        )}
                     </div>
                   </div>
                 ) : (
@@ -743,13 +982,15 @@ export function LandingPage({
                                 : 'text-[#34D399]'
                           }`}
                         >
-                          {isProgramUpcoming
-                            ? 'Segera Dibuka'
-                            : isProgramClosed
-                              ? 'Ditutup'
-                              : isProgramFull
-                                ? 'Daftar Tunggu'
-                                : 'Pendaftaran Dibuka'}
+                          {isProgramDraft
+                            ? 'Draft Preview'
+                            : isProgramUpcoming
+                              ? 'Segera Dibuka'
+                              : isProgramClosed
+                                ? 'Ditutup'
+                                : isProgramFull
+                                  ? 'Daftar Tunggu'
+                                  : 'Pendaftaran Dibuka'}
                         </span>
                       </div>
 
@@ -853,7 +1094,7 @@ export function LandingPage({
                       </div>
                     </dl>
 
-                    {isFlagshipProgram && (
+                    {isNonLodgingBootcamp && (
                       <p className="mt-3.5 rounded-lg border border-slate-800 bg-[#080F1D]/80 px-3 py-2 text-[11px] text-[#94A3B8]">
                         Biaya pelatihan <strong className="text-[#E2E8F0]">tidak termasuk penginapan</strong>. Termasuk ruang pelatihan hotel, makan siang, coffee break, dan pendampingan penuh 3 hari.
                       </p>
@@ -1002,6 +1243,134 @@ export function LandingPage({
                 ))}
               </div>
             </div>
+
+            {/* Multi-City Training Picker ("Pilih Kota Pelatihanmu") — Dynamic from programs */}
+            {!isDedicatedEventRoute && multiCityBootcamps.length >= 2 && (
+              <div id="pilih-kota" className="mt-7 border-t border-slate-800 pt-7">
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+                  <div>
+                    <p className="font-mono text-xs font-semibold uppercase tracking-[0.16em] text-[#D4B77C]">
+                      MULTI-CITY TRAINING SAKITA
+                    </p>
+                    <h3 className="mt-1 font-display text-2xl font-bold tracking-tight text-[#FFFFFF] sm:text-3xl">
+                      Pilih Kota Pelatihanmu
+                    </h3>
+                    <p className="mt-1 text-sm text-[#CBD5E1]">
+                      Satu Kualitas Pembelajaran, Berbagai Pilihan Lokasi.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => navigate('/pelatihan')}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#D4B77C] hover:underline sm:text-sm"
+                  >
+                    <span>Lihat Semua Program</span>
+                    <ArrowRight className="h-4 w-4" />
+                  </button>
+                </div>
+
+                <div className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-2">
+                  {multiCityBootcamps.map((cityProg) => {
+                    const cityPricing = resolveProgramPackagePricings(
+                      getProgramPackages(cityProg),
+                      cityProg,
+                      serverNowMs,
+                    );
+                    const cityDeadline = cityPricing.promo.config.endDate
+                      ? formatIndoDateShort(cityPricing.promo.config.endDate)
+                      : '';
+                    const cityLabel =
+                      (cityProg.city || '').split(',')[0].trim() ||
+                      (cityProg.location.toLowerCase().includes('palembang')
+                        ? 'Palembang'
+                        : cityProg.location.toLowerCase().includes('jambi')
+                          ? 'Jambi'
+                          : cityProg.location);
+                    const isCityDraft = cityProg.status === 'draft';
+                    return (
+                      <article
+                        key={cityProg.id}
+                        className="flex flex-col justify-between rounded-2xl border border-[#D4B77C]/30 bg-gradient-to-b from-[#0F1C34]/95 to-[#081324] p-5 transition-colors hover:border-[#D4B77C]/65 sm:p-6"
+                      >
+                        <div>
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-mono text-[11px] font-bold uppercase tracking-[0.14em] text-[#D4B77C]">
+                              {cityProg.city || cityLabel}
+                            </span>
+                            <span
+                              className={`text-[11px] font-semibold ${
+                                isCityDraft
+                                  ? 'text-amber-300'
+                                  : cityProg.status === 'open'
+                                    ? 'text-[#34D399]'
+                                    : 'text-[#22D3EE]'
+                              }`}
+                            >
+                              {getProgramStatusLabel(cityProg.status)}
+                            </span>
+                          </div>
+                          <h4 className="mt-2 font-display text-lg font-bold text-[#FFFFFF] sm:text-xl">
+                            SAKITA Intensive AI Bootcamp — {cityLabel}
+                          </h4>
+                          <dl className="mt-3.5 space-y-1.5 text-xs text-[#CBD5E1] sm:text-sm">
+                            <div className="flex items-center gap-2">
+                              <Calendar className="h-3.5 w-3.5 shrink-0 text-[#D4B77C]" />
+                              <span>{cityProg.dateLabel}</span>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <MapPin className="h-3.5 w-3.5 shrink-0 text-[#D4B77C]" />
+                              <span>{cityProg.location}</span>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <Users className="h-3.5 w-3.5 shrink-0 text-[#D4B77C]" />
+                              <span>Kuota {cityProg.quota} peserta</span>
+                            </div>
+                          </dl>
+
+                          <div className="mt-4 rounded-xl border border-slate-800 bg-[#080F1D]/85 p-3.5">
+                            {cityPricing.hasAnyActivePromo ? (
+                              <>
+                                <p className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#EBD077]">
+                                  Harga Promo{cityDeadline ? ` hingga ${cityDeadline}` : ''}
+                                </p>
+                                <div className="mt-1 flex items-baseline gap-2">
+                                  <span className="font-mono text-xl font-bold text-[#EBD077] tabular-nums">
+                                    {formatRupiah(cityPricing.lowestEffectivePrice)}
+                                  </span>
+                                  {cityPricing.lowestNormalPrice > cityPricing.lowestEffectivePrice && (
+                                    <span className="font-mono text-xs text-slate-400 line-through tabular-nums">
+                                      {formatRupiah(cityPricing.lowestNormalPrice)}
+                                    </span>
+                                  )}
+                                </div>
+                              </>
+                            ) : (
+                              <>
+                                <p className="text-[11px] text-[#94A3B8]">Biaya Pelatihan</p>
+                                <p className="mt-0.5 font-mono text-xl font-bold text-[#FFFFFF] tabular-nums">
+                                  {formatRupiah(cityPricing.lowestEffectivePrice)}
+                                </p>
+                              </>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="mt-5">
+                          <button
+                            type="button"
+                            onClick={() => selectProgram(cityProg, true)}
+                            className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#D4B77C] px-4 text-xs font-bold text-[#0B192E] transition-colors hover:bg-[#E2C994] sm:text-sm"
+                          >
+                            <span>Lihat Pelatihan {cityLabel}</span>
+                            <ArrowRight className="h-4 w-4" />
+                          </button>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             {/* Multi-Event Catalog (shown when >1 event or via /pelatihan route) */}
             {(programs.length > 1 || initialSection === 'pelatihan') && (
@@ -1590,22 +1959,22 @@ export function LandingPage({
                 )}
               </div>
 
-              {/* Right: Daily Session Timetable (08.00–17.00 WIB) */}
+              {/* Right: Daily Session Timetable (08.00–17.00 WIB, Friday Shalat Jumat aware) */}
               <div className="rounded-2xl border border-slate-800 bg-[#0F172A]/80 p-5 sm:p-6 lg:col-span-5">
                 <div className="flex items-center justify-between gap-2 border-b border-slate-800 pb-3">
                   <div>
                     <p className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[#EBD077]">
-                      Jadwal Sesi Harian
+                      {isActiveDayFriday ? 'Jadwal Sesi Khusus Hari Jumat' : 'Jadwal Sesi Harian'}
                     </p>
                     <h3 className="mt-0.5 font-display text-base font-bold text-[#F8FAFC]">
-                      08.00 – 17.00 WIB Setiap Hari
+                      08.00 – 17.00 WIB {isActiveDayFriday ? '(Penyesuaian Shalat Jumat)' : 'Setiap Hari'}
                     </h3>
                   </div>
                   <Clock className="h-5 w-5 text-[#22D3EE]" />
                 </div>
 
                 <ol className="mt-3.5 space-y-2">
-                  {DAILY_SESSION_TIMETABLE.map((slot) => (
+                  {activeDailyTimetable.map((slot) => (
                     <li
                       key={slot.time}
                       className="flex items-start justify-between gap-3 rounded-xl border border-slate-800/80 bg-[#080F1D]/80 px-3.5 py-2.5 text-xs"
@@ -1617,6 +1986,12 @@ export function LandingPage({
                     </li>
                   ))}
                 </ol>
+
+                {activeProgram.fridayBreakNote && (
+                  <p className="mt-3.5 rounded-xl border border-[#D4AF37]/30 bg-[#080F1D]/85 px-3.5 py-2.5 text-[11px] leading-relaxed text-[#EBD077]">
+                    {activeProgram.fridayBreakNote}
+                  </p>
+                )}
               </div>
             </div>
           </div>
@@ -1654,7 +2029,7 @@ export function LandingPage({
                   ))}
                 </ul>
 
-                {isFlagshipProgram && (
+                {isNonLodgingBootcamp && (
                   <p className="mt-3.5 rounded-xl border border-slate-800 bg-[#080F1D]/85 px-3.5 py-2.5 text-xs text-[#CBD5E1]">
                     <strong className="text-[#EBD077]">Catatan Penginapan:</strong> Biaya pelatihan
                     tidak termasuk penginapan. Peserta dari luar kota bebas memilih akomodasi
@@ -2467,7 +2842,7 @@ export function LandingPage({
                     </li>
                   ))}
                 </ul>
-                {isFlagshipProgram && (
+                {isNonLodgingBootcamp && (
                   <p className="mt-3 border-t border-slate-800 pt-2.5 text-[11px] text-[#94A3B8]">
                     Biaya pelatihan tidak termasuk penginapan.
                   </p>

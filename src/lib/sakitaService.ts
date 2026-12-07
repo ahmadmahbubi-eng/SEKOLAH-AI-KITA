@@ -20,6 +20,7 @@ import {
   DEFAULT_COMMUNITY_SETTINGS,
   DEFAULT_DEMO_APPS,
   DEFAULT_NOTIFICATION_SETTINGS,
+  DEFAULT_PALEMBANG_PROGRAM,
   DEFAULT_PRIMARY_TRAINER,
   DEFAULT_PROGRAM,
   DEFAULT_SECOND_TRAINER,
@@ -76,6 +77,8 @@ import {
   getProgramPromoConfig,
   isLegacyV3JambiPromoConfig,
   isTransferDateWithinPromo,
+  PALEMBANG_PROGRAM_ID,
+  PALEMBANG_PROGRAM_SLUG,
   resolvePackagePricing,
 } from './pricing';
 import { getSyncedNowMs, syncServerClock } from './serverClock';
@@ -362,6 +365,16 @@ function isLegacyProgramDateLabel(val?: string): boolean {
 }
 
 function normalizeLegacyProgramDates(prog: Program): Program {
+  if (prog.id === PALEMBANG_PROGRAM_ID) {
+    const hasBanner = Boolean(prog.bannerUrl && prog.bannerUrl.trim().length > 0);
+    const hasHotelPhotos = Array.isArray(prog.hotelGallery) && prog.hotelGallery.length > 0;
+    if (hasBanner && hasHotelPhotos) return prog;
+    return {
+      ...prog,
+      bannerUrl: hasBanner ? prog.bannerUrl : DEFAULT_PALEMBANG_PROGRAM.bannerUrl,
+      hotelGallery: hasHotelPhotos ? prog.hotelGallery : DEFAULT_PALEMBANG_PROGRAM.hotelGallery,
+    };
+  }
   if (prog.id !== DEFAULT_PROGRAM.id) return prog;
   const nextDateLabel = isLegacyProgramDateLabel(prog.dateLabel)
     ? DEFAULT_PROGRAM.dateLabel
@@ -452,10 +465,61 @@ export async function fetchPublicPrograms(): Promise<Program[]> {
       where('status', 'in', ['open', 'upcoming', 'closed', 'archived']),
     );
     const snap = await getDocs(q);
-    return snap.docs.map((d) => normalizeLegacyProgramDates({ ...(d.data() as Program), id: d.id }));
+    const list = snap.docs.map((d) =>
+      normalizeLegacyProgramDates({ ...(d.data() as Program), id: d.id }),
+    );
+    const hasPalembang = list.some(
+      (p) => p.id === PALEMBANG_PROGRAM_ID || p.slug === PALEMBANG_PROGRAM_SLUG,
+    );
+    if (!hasPalembang) {
+      let existsAsDraftInDb = false;
+      try {
+        const palSnap = await getDoc(doc(db, path, PALEMBANG_PROGRAM_ID));
+        if (palSnap.exists()) {
+          existsAsDraftInDb = true;
+        }
+      } catch {
+        // ignore read error; fall back to default Palembang catalog card
+      }
+      if (!existsAsDraftInDb) {
+        list.push(DEFAULT_PALEMBANG_PROGRAM);
+      }
+    }
+    return list;
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
   }
+}
+
+export async function fetchProgramBySlugOrId(slugOrId: string): Promise<Program | null> {
+  const clean = (slugOrId || '').trim();
+  if (!clean) return null;
+
+  const candidateId =
+    clean === PALEMBANG_PROGRAM_SLUG
+      ? PALEMBANG_PROGRAM_ID
+      : clean === DEFAULT_PROGRAM.slug
+        ? DEFAULT_PROGRAM.id
+        : clean;
+
+  if (/^[a-zA-Z0-9_-]{1,128}$/.test(candidateId)) {
+    try {
+      const snap = await getDoc(doc(db, 'programs', candidateId));
+      if (snap.exists()) {
+        return normalizeLegacyProgramDates({ ...(snap.data() as Program), id: snap.id });
+      }
+    } catch {
+      // ignore direct get error and fall back gracefully
+    }
+  }
+
+  if (clean === PALEMBANG_PROGRAM_ID || clean === PALEMBANG_PROGRAM_SLUG) {
+    return DEFAULT_PALEMBANG_PROGRAM;
+  }
+  if (clean === DEFAULT_PROGRAM.id || clean === DEFAULT_PROGRAM.slug) {
+    return DEFAULT_PROGRAM;
+  }
+  return null;
 }
 
 export function normalizeTrainerProfile(rawInput: unknown, id: string): TrainerProfile {
@@ -987,7 +1051,13 @@ export async function createRegistrationTransaction(
   }
 
   // 2. Atomic Firestore transaction for unique sequential registrationNumber & waitlist counter
-  const programRef = doc(db, 'programs', input.programId);
+  const resolvedProgramId =
+    input.programId === PALEMBANG_PROGRAM_SLUG
+      ? PALEMBANG_PROGRAM_ID
+      : input.programId === DEFAULT_PROGRAM.slug
+        ? DEFAULT_PROGRAM.id
+        : input.programId;
+  const programRef = doc(db, 'programs', resolvedProgramId);
   const regRef = doc(db, 'registrations', registrationId);
   const ticketRef = doc(db, 'registration_tickets', accessToken);
 
@@ -1649,15 +1719,32 @@ export async function fetchUnlockedCommunityLink(accessToken: string): Promise<{
     if (!eligible) {
       return { unlocked: false, configured: false };
     }
-    const configured = Boolean(
-      DEFAULT_COMMUNITY_SETTINGS.isActive && DEFAULT_COMMUNITY_SETTINGS.whatsappInviteUrl.trim(),
-    );
+    // Strict per-event WhatsApp group isolation: NEVER share Jambi's private group link with Palembang/other cities
+    let eventProgram: Program | null = null;
+    try {
+      const progSnap = await getDoc(doc(db, 'programs', ticket.programId));
+      if (progSnap.exists()) {
+        eventProgram = progSnap.data() as Program;
+      }
+    } catch {
+      eventProgram = null;
+    }
+    const perProgramUrl = (eventProgram?.whatsappGroupUrl || '').trim();
+    const isJambiFlagship = !ticket.programId || ticket.programId === DEFAULT_PROGRAM.id;
+    const resolvedUrl =
+      perProgramUrl ||
+      (isJambiFlagship && DEFAULT_COMMUNITY_SETTINGS.isActive
+        ? DEFAULT_COMMUNITY_SETTINGS.whatsappInviteUrl.trim()
+        : '');
+    const configured = Boolean(resolvedUrl);
     return {
       unlocked: true,
       configured,
-      communityName: DEFAULT_COMMUNITY_SETTINGS.communityName,
+      communityName: eventProgram?.name
+        ? `Grup Peserta ${eventProgram.name}`
+        : DEFAULT_COMMUNITY_SETTINGS.communityName,
       description: DEFAULT_COMMUNITY_SETTINGS.description,
-      whatsappInviteUrl: configured ? DEFAULT_COMMUNITY_SETTINGS.whatsappInviteUrl : '',
+      whatsappInviteUrl: resolvedUrl,
     };
   } catch {
     return { unlocked: false, configured: false };
@@ -1747,6 +1834,36 @@ export async function bootstrapAdminEnvironment(): Promise<void> {
     }
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `programs/${DEFAULT_PROGRAM.id}`);
+  }
+
+  // Ensure Palembang 2027 multi-city program exists in Firestore (never touches Jambi)
+  const palRef = doc(db, 'programs', DEFAULT_PALEMBANG_PROGRAM.id);
+  try {
+    const palSnap = await getDoc(palRef);
+    if (!palSnap.exists()) {
+      await setDoc(palRef, {
+        ...DEFAULT_PALEMBANG_PROGRAM,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      const existingPal = palSnap.data() as Partial<Program>;
+      const palPatch: Record<string, unknown> = {};
+      if (!existingPal.bannerUrl) {
+        palPatch.bannerUrl = DEFAULT_PALEMBANG_PROGRAM.bannerUrl;
+      }
+      if (!Array.isArray(existingPal.hotelGallery) || existingPal.hotelGallery.length === 0) {
+        palPatch.hotelGallery = DEFAULT_PALEMBANG_PROGRAM.hotelGallery;
+      }
+      if (Object.keys(palPatch).length > 0) {
+        await updateDoc(palRef, {
+          ...palPatch,
+          updatedAt: serverTimestamp(),
+        });
+      }
+    }
+  } catch (error) {
+    console.warn(`Non-fatal Palembang bootstrap warning (${DEFAULT_PALEMBANG_PROGRAM.id}):`, error);
   }
 
   // Ensure default mentors (Ahmad Mahbubi AN & Bunda Yasir, S.Kom.) exist in Firestore
@@ -1992,11 +2109,13 @@ export async function verifyPaymentAction(params: {
           registrationNumber: registration.registrationNumber,
           fullName: registration.fullName,
           email: registration.email,
+          programId: program.id,
           programName: program.name,
           packageName: registration.packageName,
           includesLodging: registration.includesLodging,
           dateLabel: program.dateLabel,
           location: program.location,
+          whatsappGroupUrl: program.whatsappGroupUrl || '',
         }),
       });
       if (resp.ok && isJsonResponse(resp)) {
@@ -2328,6 +2447,14 @@ export async function saveProgram(
       ? Math.min(...cleanPackages.map((p) => p.price))
       : Math.max(0, Math.min(500000000, Number(program.price) || 0));
 
+  const cleanHotelGallery = (program.hotelGallery || [])
+    .filter((item) => item && typeof item.url === 'string' && item.url.trim().length > 0 && isSafeImageUrl(item.url))
+    .slice(0, 12)
+    .map((item) => ({
+      url: item.url.trim().slice(0, 500),
+      caption: (item.caption || '').trim().slice(0, 200),
+    }));
+
   const payload = {
     slug: cleanSlug.length >= 3 ? cleanSlug : `${cleanSlug}-prog`,
     name: program.name.trim().slice(0, 180),
@@ -2350,7 +2477,7 @@ export async function saveProgram(
       : Math.max(1, Math.min(100, Number(program.projectCount) || cleanCurriculum.length || 1)),
     targetRevenue: isFreeProgram ? 0 : Math.max(0, Number(program.targetRevenue) || 0),
     status: program.status,
-    isFeatured: isFreeProgram ? false : Boolean(program.isFeatured),
+    isFeatured: isFreeProgram || program.status === 'draft' ? false : Boolean(program.isFeatured),
     mentorIds: cleanMentorIds,
     packages: isFreeProgram ? [] : cleanPackages,
     promoConfig: isFreeProgram
@@ -2374,6 +2501,11 @@ export async function saveProgram(
     freeTimeLabel: (program.freeTimeLabel || '').trim().slice(0, 120),
     freeTargetAudience: (program.freeTargetAudience || '').trim().slice(0, 300),
     freeAccessNote: (program.freeAccessNote || '').trim().slice(0, 500),
+    city: (program.city || '').trim().slice(0, 120),
+    hotelGallery: cleanHotelGallery,
+    contactWhatsapp: (program.contactWhatsapp || '').trim().slice(0, 30),
+    whatsappMessage: (program.whatsappMessage || '').trim().slice(0, 600),
+    fridayBreakNote: (program.fridayBreakNote || '').trim().slice(0, 400),
   };
 
   try {
@@ -2416,8 +2548,22 @@ export async function saveProgram(
     isNew ? 'BUAT_PROGRAM' : 'EDIT_PROGRAM',
     'program',
     program.id,
-    `${isNew ? 'Membuat' : 'Memperbarui'} program "${payload.name}" (Slug: /event/${payload.slug}, Status: ${payload.status}, Kuota: ${payload.quota})`,
+    `${isNew ? 'Membuat' : 'Memperbarui'} program "${payload.name}" (Slug: /pelatihan/${payload.slug}, Status: ${payload.status}, Kuota: ${payload.quota})`,
   );
+}
+
+/**
+ * Safely seeds the canonical Palembang 2027 event in 'draft' status ONLY if it does not yet exist.
+ * NEVER overwrites Jambi or any existing Palembang administrator edits.
+ */
+export async function seedPalembangDraftProgram(): Promise<'created' | 'exists'> {
+  const ref = doc(db, 'programs', DEFAULT_PALEMBANG_PROGRAM.id);
+  const existing = await getDoc(ref);
+  if (existing.exists()) {
+    return 'exists';
+  }
+  await saveProgram(DEFAULT_PALEMBANG_PROGRAM, true);
+  return 'created';
 }
 
 export async function deleteProgram(program: Program): Promise<void> {
